@@ -40,12 +40,12 @@
         </div>
     @endforeach
 
-    {{-- Aujourd'hui / cumul --}}
+    {{-- Cumul (en gras) / aujourd'hui (en dessous) --}}
     <div class="row g-3 mb-3">
-        <div class="col-6 col-xl-2"><x-kpi-card label="Ménages visités aujourd'hui" kpi="visited_today" icon="house-door" :sub="'Cumul : '.$fmt($kpis['visited'])">{{ $fmt($kpis['visited_today']) }}</x-kpi-card></div>
-        <div class="col-6 col-xl-2"><x-kpi-card label="Ménages enquêtés aujourd'hui" kpi="surveyed_today" icon="house-check" color="success" :sub="'Cumul : '.$fmt($kpis['surveyed'])">{{ $fmt($kpis['surveyed_today']) }}</x-kpi-card></div>
-        <div class="col-6 col-xl-2"><x-kpi-card label="Enfants éligibles aujourd'hui" kpi="children_today" icon="emoji-smile" color="warning" :sub="'Cumul : '.$fmt($kpis['children'])">{{ $fmt($kpis['children_today']) }}</x-kpi-card></div>
-        <div class="col-6 col-xl-2"><x-kpi-card label="Binômes actifs aujourd'hui" kpi="teams_today" icon="people" color="dark" :sub="'Sur '.$pairs->count().' binôme(s) · '.$fmt($kpis['collectors_today']).' agent(s) actif(s)'">{{ $fmt($kpis['teams_today']) }}</x-kpi-card></div>
+        <div class="col-6 col-xl-2"><x-kpi-card label="Ménages visités (cumul)" kpi="visited" icon="house-door" :sub="'Aujourd\'hui : '.$fmt($kpis['visited_today'])">{{ $fmt($kpis['visited']) }}</x-kpi-card></div>
+        <div class="col-6 col-xl-2"><x-kpi-card label="Ménages enquêtés (cumul)" kpi="surveyed" icon="house-check" color="success" :sub="'Aujourd\'hui : '.$fmt($kpis['surveyed_today'])">{{ $fmt($kpis['surveyed']) }}</x-kpi-card></div>
+        <div class="col-6 col-xl-2"><x-kpi-card label="Enfants éligibles (cumul)" kpi="children" icon="emoji-smile" color="warning" :sub="'Aujourd\'hui : '.$fmt($kpis['children_today'])">{{ $fmt($kpis['children']) }}</x-kpi-card></div>
+        <div class="col-6 col-xl-2"><x-kpi-card label="Binômes ayant collecté" kpi="teams" icon="people" color="dark" :sub="'Sur '.$pairs->count().' · aujourd\'hui : '.$fmt($kpis['teams_today']).' binôme(s), '.$fmt($kpis['collectors_today']).' agent(s)'">{{ $fmt($activeTeams) }}</x-kpi-card></div>
         <div class="col-6 col-xl-2">
             <a href="{{ $queriesUrl($incidentFilter) }}" class="text-decoration-none text-reset">
                 <x-kpi-card label="Queries à traiter" kpi="open_queries" icon="flag" color="danger" sub="Voir la liste">{{ $fmt($kpis['open_queries']) }}</x-kpi-card>
