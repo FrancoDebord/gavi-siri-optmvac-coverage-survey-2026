@@ -6,7 +6,7 @@ use App\Models\DataQuery;
 use App\Services\Import\NormalizedSubmission;
 
 /**
- * Rappel du caregiver (déclarations de la mère ou du gardien : vaccins reçus, campagnes, traitements CPS) : jamais
+ * Rappel du caregiver (déclarations de la mère ou du gardien : vaccins reçus, traitements CPS) : jamais
  * corrigé dans les queries. Ce qu'elle déclare est conservé tel quel. Une query qui ne peut se résoudre qu'en
  * corrigeant le rappel est confirmée (valeur conservée) ; dans une query qui met plusieurs questions en cause, les
  * questions du rappel ne sont jamais proposées à la correction.
@@ -21,7 +21,7 @@ final class CaregiverRecall
         'pcv_rec', 'pcv1_rec', 'pcv2_rec', 'pcv3_rec',
         'rota_rec', 'rota1_rec', 'rota2_rec', 'rota3_rec',
         'rtss_rec', 'rtss1_rec', 'rtss2_rec', 'rtss3_rec', 'rtss4_rec',
-        'meas_rec', 'measmth9', 'measmth15', 'yfever_rec', 'rec_vacc', 'campaign_vaccs',
+        'meas_rec', 'measmth9', 'measmth15', 'yfever_rec', 'rec_vacc',
         'smc_treatment_number', 'treated_1_recall', 'treated_2_recall', 'treated_3_recall', 'treated_4_recall', 'treated_5_recall',
     ];
 

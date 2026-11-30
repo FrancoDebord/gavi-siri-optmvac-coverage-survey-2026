@@ -9,6 +9,8 @@ use App\Models\QualityRule;
 use App\Models\QueryEvent;
 use App\Models\SupervisionObservation;
 use App\Models\User;
+use App\Services\Cleaning\CleanDataService;
+use App\Services\Cleaning\SubmissionPaths;
 use App\Services\Import\NormalizedSubmission;
 use App\Services\Import\SubmissionProcessor;
 use App\Services\Quality\BeninRuleSet;
@@ -160,7 +162,7 @@ class BeninRulesTest extends TestCase
         $this->assertSame(0, DataCorrection::where('data_query_id', $query->id)->count());
     }
 
-    public function test_queries_on_the_caregiver_recall_are_confirmed_and_recall_corrections_refused(): void
+    public function test_recall_corrections_are_undone_and_recall_only_queries_closed(): void
     {
         $this->household('TCH-SEB-01-042', [
             // MAJ_31 : seul le rappel est en cause.
@@ -170,23 +172,34 @@ class BeninRulesTest extends TestCase
         ]);
         $recallOnly = DataQuery::where('rule_code', 'MAJ_31')->firstOrFail();
         $mixed = DataQuery::where('rule_code', 'MAJ_32')->firstOrFail();
+        $household = $mixed->household;
         $mixed->update(['status' => DataQuery::STATUS_CORRECTED]);
-        DataCorrection::create(['submission_uuid' => $mixed->household->submission_uuid, 'household_id' => $mixed->household_id, 'data_query_id' => $mixed->id,
-            'variable' => 'measmth15', 'instance_path' => $mixed->instance_path, 'new_value' => '0', 'reason' => 'carnet',
+        $row = ['submission_uuid' => $household->submission_uuid, 'household_id' => $household->id, 'instance_path' => $mixed->instance_path, 'reason' => 'carnet'];
+        $proposed = DataCorrection::create($row + ['data_query_id' => $mixed->id, 'variable' => 'measmth15', 'new_value' => '0',
             'status' => DataCorrection::STATUS_PROPOSED, 'proposed_at' => now()]);
+        // Correction du rappel déjà validée et appliquée : rappel RR 1 passé de « Oui » à « Non ».
+        $validated = DataCorrection::create($row + ['variable' => 'measmth9', 'source_value' => '1', 'old_value' => '1', 'new_value' => '0',
+            'status' => DataCorrection::STATUS_VALIDATED, 'proposed_at' => now(), 'decided_at' => now()]);
+        $clean = fn () => SubmissionPaths::get(app(CleanDataService::class)->cleanSubmission($household->fresh()), 'measmth9', $mixed->instance_path);
+        $this->assertSame('0', (string) $clean());
 
         $this->artisan('queries:confirm-recall', ['--dry-run' => true])->assertSuccessful();
         $this->assertSame(DataQuery::STATUS_OPEN, $recallOnly->fresh()->status);
+        $this->assertSame(DataCorrection::STATUS_VALIDATED, $validated->fresh()->status);
 
         $this->artisan('queries:confirm-recall')->assertSuccessful();
+        // Correction validée défaite : la déclaration d'origine est rétablie.
+        $this->assertSame(DataCorrection::STATUS_REJECTED, $validated->fresh()->status);
+        $this->assertSame('1', (string) $clean());
+        // Correction proposée annulée, sans autre changement de la query.
+        $this->assertSame(DataCorrection::STATUS_REJECTED, $proposed->fresh()->status);
+        $this->assertSame(DataQuery::STATUS_CORRECTED, $mixed->fresh()->status);
+        // Query qui ne porte que sur le rappel : clôturée.
         $this->assertSame(DataQuery::STATUS_VALIDATED, $recallOnly->fresh()->status);
         $this->assertFalse($recallOnly->fresh()->auto_closed);
         $this->assertTrue(QueryEvent::where('data_query_id', $recallOnly->id)->where('comment', 'like', '%rappel) conservée%')->exists());
-        // Requête mixte : la correction du rappel est refusée, la query revient au binôme (corriger la date de naissance).
-        $this->assertSame(DataQuery::STATUS_OPEN, $mixed->fresh()->status);
-        $this->assertSame(DataCorrection::STATUS_REJECTED, DataCorrection::where('data_query_id', $mixed->id)->value('status'));
 
-        // Le moteur ne rouvre pas la query confirmée.
+        // Le moteur ne rouvre pas la query clôturée.
         app(QualityEngine::class)->run('test');
         $this->assertSame(DataQuery::STATUS_VALIDATED, $recallOnly->fresh()->status);
     }

@@ -8,9 +8,9 @@ use Illuminate\Console\Command;
 
 class ConfirmRecallQueriesCommand extends Command
 {
-    protected $signature = 'queries:confirm-recall {--dry-run : Affiche ce qui serait fait sans rien modifier} {--user= : Identifiant ou e-mail de l\'utilisateur au nom duquel confirmer}';
+    protected $signature = 'queries:confirm-recall {--dry-run : Affiche ce qui serait fait sans rien modifier} {--user= : Identifiant ou e-mail de l\'utilisateur au nom duquel agir}';
 
-    protected $description = 'Rappel du caregiver jamais corrigé : confirme les queries qui ne se résolvent qu\'en corrigeant le rappel et refuse les corrections proposées sur le rappel';
+    protected $description = 'Rappel du caregiver jamais corrigé : annule les corrections du rappel (validées ou proposées) et clôture les queries qui ne portent que sur le rappel';
 
     public function handle(RecallConfirmation $confirmation): int
     {
@@ -26,19 +26,18 @@ class ConfirmRecallQueriesCommand extends Command
         $dryRun = (bool) $this->option('dry-run');
         $result = $confirmation->run($user, $dryRun);
 
-        $this->info(($dryRun ? '[simulation] ' : '').count($result['confirmed']).' query(s) confirmée(s) et fermée(s) (déclaration du caregiver conservée).');
+        $prefix = $dryRun ? '[simulation] ' : '';
+        $this->info($prefix.$result['revoked'].' correction(s) du rappel déjà validée(s) annulée(s) : déclaration d\'origine rétablie.');
+        $this->info($prefix.$result['cancelled'].' correction(s) du rappel proposée(s) annulée(s).');
+        $this->info($prefix.count($result['confirmed']).' query(s) portant uniquement sur le rappel clôturée(s).'
+            .($dryRun && $result['revoked'] ? ' (D\'autres peuvent s\'y ajouter après l\'annulation des corrections validées.)' : ''));
         if ($result['confirmed']) {
             $this->line('  '.implode(', ', $result['confirmed']));
         }
-        $this->info($result['rejected'].' correction(s) proposée(s) sur le rappel refusée(s).');
-        $this->info(count($result['returned']).' query(s) renvoyée(s) au binôme (plus aucune correction proposée).');
-        if ($result['returned']) {
-            $this->line('  '.implode(', ', $result['returned']));
-        }
-        if ($result['validated_recall']) {
-            $this->warn($result['validated_recall'].' correction(s) du rappel déjà validée(s) et appliquée(s) : non annulées (à revoir si besoin).');
+        foreach ($result['errors'] as $error) {
+            $this->warn('Non annulée : '.$error);
         }
 
-        return self::SUCCESS;
+        return $result['errors'] ? self::FAILURE : self::SUCCESS;
     }
 }

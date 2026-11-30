@@ -378,7 +378,7 @@ class CleanDataService
      * Refus a posteriori d'une correction validée (data manager) : la valeur précédente est rétablie (correction
      * remplacée remise en vigueur, sinon valeur ODK), le moteur repasse et la query rouvre si l'erreur revient.
      */
-    public function revoke(DataCorrection $correction, User $user, string $reason): void
+    public function revoke(DataCorrection $correction, ?User $user, string $reason): void
     {
         if (DataLock::isFrozen()) {
             throw new InvalidArgumentException('Base gelée : aucune modification avant le dégel.');
@@ -387,18 +387,18 @@ class CleanDataService
             throw new InvalidArgumentException('Seule une correction en vigueur peut être refusée.');
         }
         DB::transaction(function () use ($correction, $user, $reason) {
-            $correction->update(['status' => DataCorrection::STATUS_REJECTED, 'decided_by' => $user->id, 'decided_at' => now(),
-                'decision_comment' => trim('Refusée après application : '.$reason), 'reviewed_by' => $user->id, 'reviewed_at' => now()]);
+            $correction->update(['status' => DataCorrection::STATUS_REJECTED, 'decided_by' => $user?->id, 'decided_at' => now(),
+                'decision_comment' => trim('Refusée après application : '.$reason), 'reviewed_by' => $user?->id, 'reviewed_at' => now()]);
             DataCorrection::where('superseded_by', $correction->id)->where('status', DataCorrection::STATUS_SUPERSEDED)->latest('id')->limit(1)
                 ->update(['status' => DataCorrection::STATUS_VALIDATED, 'superseded_by' => null]);
             if ($correction->data_query_id) {
-                QueryEvent::create(['data_query_id' => $correction->data_query_id, 'user_id' => $user->id, 'type' => 'correction',
+                QueryEvent::create(['data_query_id' => $correction->data_query_id, 'user_id' => $user?->id, 'type' => 'correction',
                     'comment' => 'Correction C-'.str_pad((string) $correction->id, 6, '0', STR_PAD_LEFT).' refusée par le data manager : '.$reason]);
             }
         });
         if ($correction->household_id) {
             $this->rebuild([$correction->household_id]);
-            $this->engine->run('correction', $user->id, [$correction->household_id]);
+            $this->engine->run('correction', $user?->id, [$correction->household_id]);
         }
         DashboardCache::bump();
     }
