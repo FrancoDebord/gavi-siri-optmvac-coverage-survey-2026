@@ -148,8 +148,47 @@ class BeninRulesTest extends TestCase
         $this->assertSame(['rtss2_rec', 'rtss1_rec = 0 ; rtss2_rec = 1 ; rtss3_rec = ∅ ; rtss4_rec = ∅'], [$query->variable, $query->observed_value]);
         $this->withoutVite()->actingAs($this->manager())->get(route('queries.show', $query))->assertOk()
             ->assertDontSee('<code class="text-muted">penta1_rec</code>', false)
-            ->assertSee('name="corrections[0][variable]" value="rtss2_rec"', false)
-            ->assertSee('name="corrections[1][variable]" value="rtss1_rec"', false);
+            // Rappel du caregiver : jamais corrigé, la déclaration est conservée (valeur à confirmer).
+            ->assertDontSee('name="corrections[0][variable]" value="rtss2_rec"', false)
+            ->assertDontSee('value="rtss1_rec"', false)
+            ->assertDontSee('<option value="'.DataQuery::STATUS_CORRECTED.'"', false)
+            ->assertSee('rappel du caregiver');
+
+        $this->actingAs($this->manager())->post(route('queries.status', $query), ['status' => DataQuery::STATUS_CORRECTED, 'corrections' => [
+            ['variable' => 'rtss1_rec', 'instance_path' => $query->instance_path, 'new_value' => '1', 'reason' => 'carnet'],
+        ]])->assertSessionHasErrors();
+        $this->assertSame(0, DataCorrection::where('data_query_id', $query->id)->count());
+    }
+
+    public function test_queries_on_the_caregiver_recall_are_confirmed_and_recall_corrections_refused(): void
+    {
+        $this->household('TCH-SEB-01-042', [
+            // MAJ_31 : seul le rappel est en cause.
+            ['age_months_est' => '20', 'rtss1_rec' => '0', 'rtss2_rec' => '1'],
+            // MAJ_32 : date de naissance ou rappel ; une correction du rappel a été proposée.
+            ['age_months_est' => '10', 'meas_rec' => '1', 'measmth9' => '1', 'measmth15' => '1'],
+        ]);
+        $recallOnly = DataQuery::where('rule_code', 'MAJ_31')->firstOrFail();
+        $mixed = DataQuery::where('rule_code', 'MAJ_32')->firstOrFail();
+        $mixed->update(['status' => DataQuery::STATUS_CORRECTED]);
+        DataCorrection::create(['submission_uuid' => $mixed->household->submission_uuid, 'household_id' => $mixed->household_id, 'data_query_id' => $mixed->id,
+            'variable' => 'measmth15', 'instance_path' => $mixed->instance_path, 'new_value' => '0', 'reason' => 'carnet',
+            'status' => DataCorrection::STATUS_PROPOSED, 'proposed_at' => now()]);
+
+        $this->artisan('queries:confirm-recall', ['--dry-run' => true])->assertSuccessful();
+        $this->assertSame(DataQuery::STATUS_OPEN, $recallOnly->fresh()->status);
+
+        $this->artisan('queries:confirm-recall')->assertSuccessful();
+        $this->assertSame(DataQuery::STATUS_VALIDATED, $recallOnly->fresh()->status);
+        $this->assertFalse($recallOnly->fresh()->auto_closed);
+        $this->assertTrue(QueryEvent::where('data_query_id', $recallOnly->id)->where('comment', 'like', '%rappel) conservée%')->exists());
+        // Requête mixte : la correction du rappel est refusée, la query revient au binôme (corriger la date de naissance).
+        $this->assertSame(DataQuery::STATUS_OPEN, $mixed->fresh()->status);
+        $this->assertSame(DataCorrection::STATUS_REJECTED, DataCorrection::where('data_query_id', $mixed->id)->value('status'));
+
+        // Le moteur ne rouvre pas la query confirmée.
+        app(QualityEngine::class)->run('test');
+        $this->assertSame(DataQuery::STATUS_VALIDATED, $recallOnly->fresh()->status);
     }
 
     public function test_dose_series_migration_moves_existing_queries_to_the_dose_in_cause(): void
@@ -498,10 +537,10 @@ class BeninRulesTest extends TestCase
             .'VAP 4 (4e dose du vaccin antipaludique) (q. 168, « Oui ») : âge minimal 18 mois à Tchaourou.', $query->message);
         $this->assertSame('Rougeole (RR 2, dose de 15 mois) : 15 mois ou plus ; VAP 4 (4e dose du vaccin antipaludique) : 18 mois ou plus', $query->expected);
 
-        // Âge calculé, non modifiable : la correction porte sur la date de naissance ou les réponses au rappel.
+        // Âge calculé, non modifiable : la correction porte sur la date de naissance (le rappel n'est jamais corrigé).
         $this->withoutVite()->actingAs($this->manager())->get(route('queries.show', $query))->assertOk()
             ->assertSee('name="corrections[0][variable]" value="child_dob"', false)
-            ->assertSee('value="measmth15"', false)->assertSee('value="rtss4_rec"', false);
+            ->assertDontSee('value="measmth15"', false)->assertDontSee('value="rtss4_rec"', false);
     }
 
     public function test_three_malaria_doses_review_is_not_queried_for_a_fully_vaccinated_stamped_card(): void
@@ -522,10 +561,10 @@ class BeninRulesTest extends TestCase
             .'Rappel : 1re dose : Oui, 2e dose : Oui, 3e dose : Non.', $queries->first()->message);
         $this->assertStringContainsString('Enfant complètement vacciné', $queries->first()->suggestion);
 
-        // Fiche : les réponses cochées des 3 premières doses (carte et rappel), corrigeables.
+        // Fiche : les réponses cochées des 3 premières doses sur la carte, corrigeables ; le rappel n'est jamais proposé.
         $this->withoutVite()->actingAs($this->manager())->get(route('queries.show', $queries->first()))->assertOk()
             ->assertSee('Réponses cochées (VAP 1 à 3, carte puis rappel)')
             ->assertSee('0 – Non')
-            ->assertSee('value="mal1"', false)->assertSee('value="mal3"', false)->assertSee('value="rtss3_rec"', false);
+            ->assertSee('value="mal1"', false)->assertSee('value="mal3"', false)->assertDontSee('value="rtss3_rec"', false);
     }
 }

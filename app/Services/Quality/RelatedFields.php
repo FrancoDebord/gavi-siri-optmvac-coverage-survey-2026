@@ -80,7 +80,8 @@ final class RelatedFields
         $fields = [];
         foreach (array_unique(array_filter($variables)) as $variable) {
             $definition = $dictionary->variable($variable);
-            if ($variable === $query->variable || ! $definition || ! $dictionary->isInput($definition)) {
+            // Rappel du caregiver : jamais proposé à la correction (sa déclaration est conservée).
+            if ($variable === $query->variable || ! $definition || ! $dictionary->isInput($definition) || CaregiverRecall::is($variable)) {
                 continue;
             }
             $fields[] = ['variable' => $variable, 'label' => self::label($variable), 'path' => $query->instance_path];

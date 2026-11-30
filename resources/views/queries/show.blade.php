@@ -192,9 +192,11 @@
                 $user = auth()->user();
                 $awaitingFinal = $query->status === \App\Models\DataQuery::STATUS_SUPERVISED;
                 $paradata = $query->isParadataObservation();
+                // Rappel du caregiver sans autre question en cause : rien à corriger, la déclaration est conservée.
+                $recallOnly = \App\Services\Quality\CaregiverRecall::is($query->variable) && ! $correctionField;
                 $options = collect(\App\Models\DataQuery::TRANSITIONS[$query->status] ?? [])
                     // Observation de paradonnées : rien à corriger, le binôme explique (valeur confirmée).
-                    ->reject(fn ($status) => $paradata && $status === \App\Models\DataQuery::STATUS_CORRECTED)
+                    ->reject(fn ($status) => ($paradata || $recallOnly) && $status === \App\Models\DataQuery::STATUS_CORRECTED)
                     ->filter(fn ($status) => \App\Services\Quality\QueryWorkflow::allowed($user, $query, $status))
                     ->mapWithKeys(fn ($status) => [$status => match ($status) {
                         \App\Models\DataQuery::STATUS_OPEN => in_array($query->status, [...\App\Models\DataQuery::RESPONSES, ...\App\Models\DataQuery::AWAITING_FINAL], true) ? 'Rejeter la réponse (retour au binôme)' : 'Rouvrir la query',
@@ -283,6 +285,9 @@
                     <div class="card-body">
                         @if ($query->closes_as === \App\Models\DataQuery::STATUS_UNRESOLVABLE && in_array($query->status, [...\App\Models\DataQuery::RESPONSES, ...\App\Models\DataQuery::AWAITING_FINAL], true))
                             <div class="alert alert-secondary py-2 small"><i class="bi bi-info-circle me-1"></i>Réponse : valeur confirmée, rien à corriger. La validation finale fermera la query comme <strong>irrésoluble</strong>.</div>
+                        @endif
+                        @if ($recallOnly && ! $query->isResolved())
+                            <div class="alert alert-secondary py-2 small"><i class="bi bi-chat-quote me-1"></i>Réponse du <strong>rappel du caregiver</strong> : elle n'est jamais corrigée, sa déclaration est conservée. Confirmez la valeur.</div>
                         @endif
                         @if ($options->isNotEmpty())
                             <form id="query-status-form" method="POST" action="{{ route('queries.status', $query) }}" class="mb-3" data-confirm-when="status:irresoluble" data-confirm-variant="warning" data-confirm-title="Query irrésoluble" data-confirm="Déclarer la query {{ $query->code }} irrésoluble ? Elle sera fermée sans correction de la donnée.">

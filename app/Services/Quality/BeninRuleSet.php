@@ -50,13 +50,13 @@ final class BeninRuleSet
 
     public const MAJ_41_SUGGESTION = 'Revoir avec le caregiver et relire la carte CPS : corriger la déclaration (q. 173.5), les cycles cochés sur la carte, ou les deux. Si les deux sont justes telles que saisies (CPS oubliée par le caregiver), confirmer sans correction.';
 
-    public const MAJ_32_SUGGESTION = 'Vérifier avec le caregiver la date de naissance et la dose déclarée ({attendu}) : corriger celle qui est fausse.';
+    public const MAJ_32_SUGGESTION = 'Vérifier la date de naissance ({attendu}) sur le carnet ou avec le caregiver : la corriger si elle est fausse. La dose déclarée au rappel est conservée.';
 
-    public const MAJ_34_SUGGESTION = 'Relire le carnet : s\'il porte le cachet « Enfant complètement vacciné », l\'enfant a reçu toutes les doses (laisser « Oui » et justifier). Sinon corriger la réponse de revue, la carte ou le rappel.';
+    public const MAJ_34_SUGGESTION = 'Relire le carnet : s\'il porte le cachet « Enfant complètement vacciné », l\'enfant a reçu toutes les doses (laisser « Oui » et justifier). Sinon corriger la réponse de revue ou la carte (le rappel du caregiver est conservé).';
 
     public const MAJ_26_SUGGESTION = 'Relire la carte : si la dose précédente y figure, la cocher « Oui » ; sinon, corriger la dose cochée « Oui » à tort.';
 
-    public const MAJ_31_SUGGESTION = 'Revoir le rappel avec le caregiver : si l\'enfant a reçu la dose précédente, répondre « Oui » ; sinon, corriger la dose déclarée reçue à tort.';
+    public const MAJ_31_SUGGESTION = 'Rappel du caregiver : sa déclaration est conservée telle quelle, rien à corriger. Confirmer la valeur.';
 
     public const MAJ_37_SUGGESTION = 'Relire sur la carte CPS les dates des cycles en cause et corriger celle(s) qui sont fausses (jour et mois inversés, année).';
 

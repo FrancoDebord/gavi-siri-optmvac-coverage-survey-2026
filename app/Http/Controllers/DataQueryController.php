@@ -30,6 +30,7 @@ use App\Services\Dictionary\VariableMap as Map;
 use App\Services\Export\DatasetExporter;
 use App\Services\Import\NormalizedSubmission;
 use App\Services\Import\SubmissionProcessor;
+use App\Services\Quality\CaregiverRecall;
 use App\Services\Quality\QueryFocus;
 use App\Services\Quality\QueryWorkflow;
 use App\Services\Quality\RelatedFields;
@@ -385,7 +386,8 @@ class DataQueryController extends Controller
     {
         $dictionary = Dictionary::current();
 
-        return collect($dictionary->variables())->filter(fn ($v) => $dictionary->isInput($v))->sortBy('position')
+        // Rappel du caregiver : jamais corrigé dans les queries (sa déclaration est conservée).
+        return collect($dictionary->variables())->filter(fn ($v, $name) => $dictionary->isInput($v) && ! CaregiverRecall::is((string) $name))->sortBy('position')
             ->map(function ($v, $name) use ($dictionary) {
                 $choices = $v['list_name'] ? ($dictionary->choices($v['list_name']) ?? []) : [];
 
@@ -411,7 +413,9 @@ class DataQueryController extends Controller
         }
         // Variable calculée (ex. âge en mois), ou question d'un membre contrôlée sur tout le ménage (ex. enfants déclarés
         // par chaque caregiver) : on corrige à la place les questions en cause, chacune dans son membre.
-        $computed = ! $dictionary->isInput($definition) || (($definition['repeat_name'] ?? null) && ! $query->instance_path);
+        // Réponse du rappel du caregiver : jamais corrigée ; seules les autres questions en cause sont proposées.
+        $computed = ! $dictionary->isInput($definition) || (($definition['repeat_name'] ?? null) && ! $query->instance_path)
+            || CaregiverRecall::is($query->variable);
         try {
             $clean = app(CleanDataService::class)->cleanSubmission($query->household);
             $source = SourceSnapshot::of($query->household);

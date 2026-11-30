@@ -12,6 +12,7 @@ use App\Services\Dictionary\Dictionary;
 use App\Services\Dictionary\VariableMap as Map;
 use App\Services\Import\NormalizedSubmission;
 use App\Services\Import\SubmissionProcessor;
+use App\Services\Quality\CaregiverRecall;
 use App\Services\Quality\QualityEngine;
 use App\Services\Quality\QueryWorkflow;
 use App\Services\Quality\Rules\Dictionary\TypeRule;
@@ -79,6 +80,9 @@ class CleanDataService
                 ]));
 
                 continue;
+            }
+            if (CaregiverRecall::is($variable)) {
+                throw new InvalidArgumentException("Correction {$n} : réponse du rappel du caregiver, jamais corrigée (sa déclaration est conservée). Corrigez une autre valeur en cause ou confirmez la valeur.");
             }
 
             $definition = $dictionary->variable($variable);
