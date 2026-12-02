@@ -172,7 +172,11 @@ class AgentDocumentsTest extends TestCase
         $pi = $this->user(User::ROLE_PI);
         $page = route('document-spaces.show', $space);
 
-        $this->actingAs($pi)->get($page)->assertOk()->assertSee('Envoyer par e-mail');
+        // Choix des documents à envoyer : les deux, factures seulement, rapports seulement (un de chaque ici).
+        $this->actingAs($pi)->get($page)->assertOk()->assertSee('Envoyer par e-mail')
+            ->assertSee('Factures et rapports')->assertSee('Factures seulement')->assertSee('Rapports seulement')
+            ->assertSee('name="type" id="mail-type-facture" value="facture"', false)
+            ->assertSee('data-subject="Factures · '.$space->name.'"', false);
         // Adresse invalide : rien n'est envoyé.
         $this->actingAs($pi)->from($page)->post(route('document-spaces.email', $space), ['recipients' => 'compta@exemple.org, pas-une-adresse', 'subject' => 'Factures'])
             ->assertSessionHasErrors('recipients');
@@ -191,7 +195,10 @@ class AgentDocumentsTest extends TestCase
         });
         $this->assertTrue($sent->attachFiles);
         $this->assertCount(1, $sent->attachments());
-        $sent->assertSeeInHtml('Factures et rapports d\'activité')->assertSeeInHtml('Akinlabi Rachidi (27)')->assertDontSeeInHtml('Alagbe');
+        // Factures seulement : titre et récapitulatif sans colonne des rapports.
+        $sent->assertSeeInHtml('Factures')->assertDontSeeInHtml('Factures et rapports')->assertDontSeeInHtml('Rapport d&#039;activité', false)
+            ->assertSeeInHtml('Akinlabi Rachidi (27)')->assertDontSeeInHtml('Alagbe');
+        $this->actingAs($pi)->get($page)->assertSee('1 facture(s)');
         $this->assertSame('documents.envoi_mail', AuditLog::latest('id')->value('action'));
         $this->actingAs($pi)->get($page)->assertSee('compta@exemple.org, coordination@exemple.org');
         auth()->logout();

@@ -13,12 +13,27 @@
     {{-- Envoi par e-mail de la sélection (filtres de la liste des documents) --}}
     <div id="send-mail" class="collapse @if ($errors->has('recipients') || $errors->has('subject')) show @endif mb-3">
         <div class="card border-primary">
-            <div class="card-header"><i class="bi bi-envelope me-1"></i>Envoyer {{ $query ? 'la sélection' : 'tous les documents' }} par e-mail
-                <span class="text-muted small ms-1">{{ $documents->total() }} document(s) · {{ number_format($selectionSize / 1048576, 1, ',', ' ') }} Mo</span></div>
+            <div class="card-header"><i class="bi bi-envelope me-1"></i>Envoyer par e-mail
+                @if (\Illuminate\Support\Arr::except($query, ['type']))<span class="text-muted small ms-1">documents de la sélection (statut, agent, zone)</span>@endif</div>
             <div class="card-body">
                 <form method="POST" action="{{ route('document-spaces.email', $space) }}" class="row g-3">
                     @csrf
-                    @foreach (\Illuminate\Support\Arr::only($query, ['type', 'status', 'collector_id', 'health_zone_id']) as $key => $value)<input type="hidden" name="{{ $key }}" value="{{ $value }}">@endforeach
+                    @foreach (\Illuminate\Support\Arr::only($query, ['status', 'collector_id', 'health_zone_id']) as $key => $value)<input type="hidden" name="{{ $key }}" value="{{ $value }}">@endforeach
+                    {{-- Documents à envoyer : factures, rapports ou les deux (choix initial : filtre « type » de la liste). --}}
+                    @php($mailType = (string) old('type', $filters['type'] ?? ''))
+                    <fieldset class="col-12">
+                        <legend class="form-label fs-6 mb-1">Documents à envoyer <span class="text-danger">*</span></legend>
+                        <div class="d-flex flex-wrap gap-2">
+                            @foreach ($mailChoices as $type => $choice)
+                                <input type="radio" class="btn-check" name="type" id="mail-type-{{ $type ?: 'tous' }}" value="{{ $type }}" autocomplete="off"
+                                       data-mail-type data-subject="{{ $choice['subject'] }}" @checked($mailType === $type) @disabled($choice['count'] === 0)>
+                                <label class="btn btn-sm btn-outline-primary" for="mail-type-{{ $type ?: 'tous' }}">
+                                    {{ $choice['label'] }} <span class="badge text-bg-light border ms-1">{{ $choice['count'] }}</span>
+                                    <span class="small opacity-75 ms-1">{{ number_format($choice['size'] / 1048576, 1, ',', ' ') }} Mo</span>
+                                </label>
+                            @endforeach
+                        </div>
+                    </fieldset>
                     <div class="col-lg-6">
                         <label for="recipients" class="form-label">Destinataires <span class="text-danger">*</span></label>
                         <textarea id="recipients" name="recipients" rows="2" required maxlength="2000" class="form-control @error('recipients') is-invalid @enderror"
@@ -29,7 +44,7 @@
                     <div class="col-lg-6">
                         <label for="subject" class="form-label">Objet <span class="text-danger">*</span></label>
                         <input id="subject" name="subject" type="text" required maxlength="200" class="form-control @error('subject') is-invalid @enderror"
-                               value="{{ old('subject', 'Factures et rapports d\'activité · '.$space->name) }}">
+                               value="{{ old('subject', \App\Http\Controllers\DocumentSpaceController::defaultSubject($space, $mailType ?: null)) }}" data-mail-subject>
                         @error('subject')<div class="invalid-feedback">{{ $message }}</div>@enderror
                     </div>
                     <div class="col-12">
@@ -39,12 +54,8 @@
                     <div class="col-12 d-flex flex-wrap align-items-center gap-3">
                         <button class="btn btn-primary"><i class="bi bi-send me-1"></i>Envoyer</button>
                         <span class="small text-muted">
-                            @if ($selectionSize <= \App\Http\Controllers\DocumentSpaceController::ATTACH_MAX_BYTES)
-                                Fichiers en pièces jointes, et lien de téléchargement (ZIP).
-                            @else
-                                Sélection trop lourde pour des pièces jointes : le message contient un lien de téléchargement (ZIP) valable {{ \App\Http\Controllers\DocumentSpaceController::LINK_DAYS }} jours, sans compte.
-                            @endif
-                            Récapitulatif par agent dans le message. Filtrez la liste (type, statut, agent, zone) pour n'envoyer qu'une partie.
+                            Lien de téléchargement (ZIP) valable {{ \App\Http\Controllers\DocumentSpaceController::LINK_DAYS }} jours, sans compte ; fichiers aussi en pièces jointes jusqu'à {{ number_format(\App\Http\Controllers\DocumentSpaceController::ATTACH_MAX_BYTES / 1048576, 0, ',', ' ') }} Mo.
+                            Récapitulatif par agent dans le message. Filtrez la liste (statut, agent, zone) pour n'envoyer qu'une partie.
                         </span>
                     </div>
                 </form>
@@ -53,7 +64,7 @@
                     <div class="small fw-semibold mb-1">Derniers envois</div>
                     <ul class="list-unstyled small mb-0">
                         @foreach ($sends as $send)
-                            <li class="text-muted">{{ $send->created_at->format('d/m/Y H:i') }} · {{ $send->user?->name ?? '—' }} → {{ $send->properties['destinataires'] ?? '' }} · {{ $send->properties['documents'] ?? 0 }} document(s)</li>
+                            <li class="text-muted">{{ $send->created_at->format('d/m/Y H:i') }} · {{ $send->user?->name ?? '—' }} → {{ $send->properties['destinataires'] ?? '' }} · {{ $send->properties['documents'] ?? 0 }} {{ match ($send->properties['type'] ?? null) { 'facture' => 'facture(s)', 'rapport' => 'rapport(s)', default => 'document(s)' } }}</li>
                         @endforeach
                     </ul>
                 @endif

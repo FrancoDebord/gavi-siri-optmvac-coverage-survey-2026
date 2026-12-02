@@ -100,8 +100,8 @@ class DocumentSpaceController extends Controller
                 : collect(),
             'total' => $space->documents()->count(),
             'totalSize' => (int) $space->documents()->sum('size'),
-            // Envoi par e-mail : taille de la sélection (pièces jointes ou lien seul), derniers envois.
-            'selectionSize' => (int) $this->filtered($space, $filters)->sum('size'),
+            // Envoi par e-mail : factures, rapports ou les deux (nombre et taille de chacun), derniers envois.
+            'mailChoices' => $this->mailChoices($space, $filters),
             'sends' => AuditLog::with('user:id,name')->where('action', 'documents.envoi_mail')
                 ->where('subject_type', $space->getMorphClass())->where('subject_id', $space->id)->latest('id')->limit(5)->get(),
         ]);
@@ -287,6 +287,36 @@ class DocumentSpaceController extends Controller
         $name = trim(preg_replace('/[^A-Za-z0-9]+/', '-', iconv('UTF-8', 'ASCII//TRANSLIT//IGNORE', $space->name) ?: 'documents'), '-');
 
         return response()->download($file, 'documents-'.strtolower($name).'-'.now()->format('Ymd-Hi').'.zip')->deleteFileAfterSend();
+    }
+
+    /** Objet de l'e-mail proposé selon les documents envoyés (vide : factures et rapports). */
+    public static function defaultSubject(DocumentSpace $space, ?string $type): string
+    {
+        return match ($type) {
+            AgentDocument::TYPE_INVOICE => 'Factures',
+            AgentDocument::TYPE_REPORT => 'Rapports d\'activité',
+            default => 'Factures et rapports d\'activité',
+        }.' · '.$space->name;
+    }
+
+    /**
+     * Choix des documents à envoyer par e-mail (autres filtres de la page appliqués) : factures et rapports, factures
+     * seulement, rapports seulement, avec le nombre et la taille de chaque envoi.
+     *
+     * @return array<string, array{label: string, count: int, size: int, subject: string}>
+     */
+    private function mailChoices(DocumentSpace $space, array $filters): array
+    {
+        $byType = $this->filtered($space, ['type' => null] + $filters)->selectRaw('type, count(*) as n, coalesce(sum(size), 0) as s')
+            ->groupBy('type')->get()->keyBy('type');
+        $choices = ['' => 'Factures et rapports'] + [AgentDocument::TYPE_INVOICE => 'Factures seulement', AgentDocument::TYPE_REPORT => 'Rapports seulement'];
+
+        return collect($choices)->map(fn (string $label, string $type) => [
+            'label' => $label,
+            'count' => (int) ($type === '' ? $byType->sum('n') : ($byType[$type]->n ?? 0)),
+            'size' => (int) ($type === '' ? $byType->sum('s') : ($byType[$type]->s ?? 0)),
+            'subject' => self::defaultSubject($space, $type ?: null),
+        ])->all();
     }
 
     private function filters(Request $request): array

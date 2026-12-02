@@ -1,10 +1,10 @@
 @extends('emails.layout')
 
-@section('title', 'Factures et rapports d\'activité')
+@section('title', $title)
 @section('preheader', $counts->sum().' document(s) · '.$space->name.' · lien de téléchargement valable jusqu\'au '.$expires->format('d/m/Y').'.')
 
 @section('content')
-    <p style="margin:0 0 6px; font-size:13px; font-weight:600; letter-spacing:1px; text-transform:uppercase; color:#c10202;">Factures et rapports d'activité</p>
+    <p style="margin:0 0 6px; font-size:13px; font-weight:600; letter-spacing:1px; text-transform:uppercase; color:#c10202;">{{ $title }}</p>
     <h1 style="margin:0 0 16px; font-size:22px; line-height:30px; color:#1f1f1f;">{{ $space->name }}</h1>
 
     @if ($note)
@@ -12,7 +12,7 @@
     @endif
 
     <p style="margin:0 0 16px; font-size:15px; line-height:24px;">
-        @foreach (\App\Models\AgentDocument::TYPES as $type => $label)
+        @foreach ($types as $type => $label)
             <strong>{{ $counts[$type] }}</strong> {{ mb_strtolower($label) }}{{ $counts[$type] > 1 ? 's' : '' }}@if (! $loop->last) et @endif
         @endforeach
         de <strong>{{ $rows->count() }}</strong> agent(s), {{ number_format($size / 1048576, 1, ',', ' ') }} Mo.
@@ -33,14 +33,14 @@
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="font-size:13px; line-height:18px; border-collapse:collapse; margin:0 0 20px;">
         <tr>
             <th align="left" style="padding:8px; background-color:#1f1f1f; color:#ffffff;">Agent</th>
-            @foreach (\App\Models\AgentDocument::TYPES as $label)
+            @foreach ($types as $label)
                 <th align="left" style="padding:8px; background-color:#1f1f1f; color:#ffffff;">{{ $label }}</th>
             @endforeach
         </tr>
         @foreach ($rows as $row)
             <tr>
                 <td style="padding:7px 8px; border-bottom:1px solid #ece8e6;">{{ $row['agent'] }}@if ($row['team'])<div style="font-size:11px; color:#706d6b;">Binôme {{ $row['team'] }}</div>@endif</td>
-                @foreach (array_keys(\App\Models\AgentDocument::TYPES) as $type)
+                @foreach (array_keys($types) as $type)
                     <td style="padding:7px 8px; border-bottom:1px solid #ece8e6;">
                         @if ($row[$type])
                             {{ $row[$type]['status'] }}@if ($row[$type]['count'] > 1) <span style="color:#706d6b;">({{ $row[$type]['count'] }} fichiers)</span>@endif

@@ -72,7 +72,16 @@ class AgentDocumentsMail extends Mailable
             return $row;
         })->sortKeys()->values();
 
+        // Types envoyés (factures, rapports ou les deux) : titre et colonnes du récapitulatif.
+        $types = array_intersect_key(AgentDocument::TYPES, array_flip($this->documents->pluck('type')->unique()->all())) ?: AgentDocument::TYPES;
+
         return [
+            'types' => $types,
+            'title' => match (array_keys($types)) {
+                [AgentDocument::TYPE_INVOICE] => 'Factures',
+                [AgentDocument::TYPE_REPORT] => 'Rapports d\'activité',
+                default => 'Factures et rapports d\'activité',
+            },
             'space' => $this->space,
             'rows' => $rows,
             'note' => $this->note,

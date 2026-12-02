@@ -11,7 +11,11 @@ class AgentDocument extends Model
 {
     public const DISK = 'local';
 
-    public const TYPES = ['facture' => 'Facture', 'rapport' => 'Rapport d\'activité'];
+    public const TYPE_INVOICE = 'facture';
+
+    public const TYPE_REPORT = 'rapport';
+
+    public const TYPES = [self::TYPE_INVOICE => 'Facture', self::TYPE_REPORT => 'Rapport d\'activité'];
 
     public const STATUS_RECEIVED = 'recu';
 
