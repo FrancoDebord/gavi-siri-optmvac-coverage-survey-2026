@@ -581,6 +581,42 @@ class BeninRulesTest extends TestCase
             ->assertSee('value="mal1"', false)->assertSee('value="mal3"', false)->assertDontSee('value="rtss3_rec"', false);
     }
 
+    public function test_dose_given_too_early_can_be_declared_not_received_and_its_answers_are_emptied(): void
+    {
+        // Né le 10/01/2025 : RR 2 le 26/03/2026, à 440 jours (minimum 450).
+        $this->household('TCH-SEB-01-071', [['receive_vaccine' => '1', 'see_card' => '1',
+            'meas1' => '1', 'meas1dat_known' => '1', 'meas1date' => '2025-10-20',
+            'meas2' => '1', 'meas2dat_known' => '1', 'meas2date' => '2026-03-26']]);
+        $query = DataQuery::where('rule_code', 'VAC_MIN_AGE')->where('variable', 'meas2date')->firstOrFail();
+        $manager = $this->manager();
+
+        $this->withoutVite()->actingAs($manager)->get(route('queries.show', $query))->assertOk()
+            ->assertSee('name="pair_choice" id="pair-not-0" value="not:0"', false)
+            ->assertSee("n'a pas été reçu (confirmé sur le carnet)", false)
+            ->assertDontSee('id="pair-not-1"', false)
+            ->assertSee('26/03/2026');
+
+        // Dose non reçue : « reçu ? » à Non, date connue et date vidées ; motif « carnet » quel que soit l'envoi.
+        $this->actingAs($manager)->post(route('queries.status', $query), ['status' => DataQuery::STATUS_CORRECTED, 'pair_choice' => 'not:0',
+            'not_received' => ['source_reference' => 'photo du carnet'],
+            'corrections' => [['variable' => 'meas2date', 'instance_path' => $query->instance_path, 'new_value' => '2026-05-01', 'reason' => 'appel']],
+        ])->assertSessionHasNoErrors();
+        $corrections = DataCorrection::where('data_query_id', $query->id)->orderBy('id')->get();
+        $this->assertSame(['meas2' => '0', 'meas2dat_known' => null, 'meas2date' => null], $corrections->pluck('new_value', 'variable')->all());
+        $this->assertSame(['carnet'], $corrections->pluck('reason')->unique()->values()->all());
+        $this->assertSame(['photo du carnet'], $corrections->pluck('source_reference')->unique()->values()->all());
+
+        // Validation : appliquée à la base nettoyée, l'anomalie disparaît.
+        $query->refresh();
+        if ($query->status !== DataQuery::STATUS_VALIDATED) {
+            $this->actingAs($manager)->post(route('queries.status', $query), ['status' => DataQuery::STATUS_VALIDATED])->assertSessionHasNoErrors();
+        }
+        $this->assertSame(DataQuery::STATUS_VALIDATED, $query->fresh()->status);
+        $clean = app(CleanDataService::class)->cleanSubmission($query->household);
+        $this->assertSame('0', (string) SubmissionPaths::get($clean, 'meas2', $query->instance_path));
+        $this->assertNull(SubmissionPaths::get($clean, 'meas2date', $query->instance_path));
+    }
+
     public function test_contradictory_eligibility_corrects_only_the_date_of_birth_never_the_declared_age(): void
     {
         // Date de naissance documentée : 21 mois (éligible) ; âge déclaré par la mère : 3 ans 4 mois (trop âgé).

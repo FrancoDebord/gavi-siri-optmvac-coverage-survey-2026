@@ -180,6 +180,28 @@ class TwoStepValidationTest extends TestCase
         $this->actingAs($this->team)->get(route('queries.show', $this->query))->assertOk()->assertDontSee('Votre réponse précédente est pré-remplie');
     }
 
+    public function test_either_dose_can_be_declared_not_received_and_the_choice_comes_back_when_taken_back(): void
+    {
+        // Penta 2 avant Penta 1 : chacune des deux doses peut être déclarée non reçue (date connue absente ici : la
+        // date est vidée quand même).
+        $this->actingAs($this->team)->get(route('queries.show', $this->query))->assertOk()
+            ->assertSee('value="not:0"', false)->assertSee('value="not:1"', false);
+        $this->move($this->team, DataQuery::STATUS_CORRECTED, ['pair_choice' => 'not:1', 'not_received' => ['comment' => 'Penta 1 non coché sur le carnet']])
+            ->assertSessionHasNoErrors();
+        $corrections = DataCorrection::where('data_query_id', $this->query->id)->orderBy('id')->get();
+        $this->assertCount(2, $corrections);
+        $this->assertSame('0', $corrections[0]->new_value);
+        $this->assertNull($corrections[1]->new_value);
+        $this->assertSame(['carnet'], $corrections->pluck('reason')->unique()->values()->all());
+
+        // Reprise : le choix « non reçu » et le commentaire reviennent, sans ligne libre.
+        $this->actingAs($this->team)->post(route('queries.withdraw', $this->query))->assertSessionHasNoErrors();
+        $page = $this->actingAs($this->team)->get(route('queries.show', $this->query))->assertOk()
+            ->assertSee('value="Penta 1 non coché sur le carnet"', false)->getContent();
+        $this->assertMatchesRegularExpression('/value="not:1" required checked/', $page);
+        $this->assertStringContainsString('<script type="application/json" id="previous-corrections">[]</script>', $page);
+    }
+
     public function test_menu_counters_lead_to_each_step(): void
     {
         $this->respond();

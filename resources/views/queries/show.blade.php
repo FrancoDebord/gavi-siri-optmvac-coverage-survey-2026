@@ -405,6 +405,12 @@
                                                         <label class="form-check-label" for="pair-{{ $k }}">@if (isset($noError['legend']))Oui : corriger @endif<strong>{{ $f['short_label'] ?? $f['label'] }}</strong> ({{ $f['display'] }})</label>
                                                     </div>
                                                 @endforeach
+                                                @foreach ($correctionField['not_received'] as $k => $dose)
+                                                    <div class="form-check">
+                                                        <input class="form-check-input" type="radio" name="pair_choice" id="pair-not-{{ $k }}" value="not:{{ $k }}" required @checked(($previous['pair'] ?? null) === 'not:'.$k)>
+                                                        <label class="form-check-label" for="pair-not-{{ $k }}"><strong>{{ $dose['label'] }}</strong> n'a pas été reçu (confirmé sur le carnet)</label>
+                                                    </div>
+                                                @endforeach
                                                 @if (count($correctionField['pair']) > 1)
                                                     <div class="form-check">
                                                         <input class="form-check-input" type="radio" name="pair_choice" id="pair-all" value="all" required @checked(($previous['pair'] ?? null) === 'all')>
@@ -425,6 +431,20 @@
                                                     </div>
                                                 @endif
                                             </fieldset>
+                                            @foreach ($correctionField['not_received'] as $k => $dose)
+                                                {{-- Dose non reçue : corrections construites par la plateforme d'après le formulaire. --}}
+                                                <div class="border border-warning-subtle rounded p-2 mb-2 bg-light-subtle d-none" data-not-received="not:{{ $k }}">
+                                                    <div class="small fw-semibold mb-1">{{ $dose['label'] }} non reçu : réponses corrigées</div>
+                                                    <ul class="small mb-2 ps-3">
+                                                        @foreach ($dose['changes'] as $change)
+                                                            <li>{{ $change['question'] }} : <span class="text-decoration-line-through">{{ $change['from'] }}</span> → <strong>{{ $change['to'] }}</strong></li>
+                                                        @endforeach
+                                                    </ul>
+                                                    <div class="small mb-1">Motif : <strong>{{ \App\Models\DataCorrection::REASONS[\App\Services\Quality\DoseNotReceived::REASON] }}</strong></div>
+                                                    <input name="not_received[source_reference]" class="form-control form-control-sm mb-1" maxlength="255" value="{{ ($previous['pair'] ?? null) === 'not:'.$k ? $previous['not_received']?->source_reference : '' }}" placeholder="Référence de la source (ex. photo du carnet)">
+                                                    <input name="not_received[comment]" class="form-control form-control-sm" maxlength="2000" value="{{ ($previous['pair'] ?? null) === 'not:'.$k ? $previous['not_received']?->comment : '' }}" placeholder="Commentaire (facultatif)">
+                                                </div>
+                                            @endforeach
                                             @foreach ($correctionField['pair'] as $k => $f)
                                                 @include('queries._correction-field', ['field' => $f, 'i' => $k, 'path' => $f['path'] ?? $correctionField['path'], 'suggested' => $k === 0 ? $correctionField['suggested'] : null, 'paired' => true, 'prior' => ($previous['corrections'] ?? collect())->get($f['variable'].'@'.($f['path'] ?? $correctionField['path']))])
                                             @endforeach

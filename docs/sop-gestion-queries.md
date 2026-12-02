@@ -68,6 +68,7 @@ Ne s'applique pas aux **observations de supervision** (paradonnées), qui sont e
 | La valeur est fausse | **Correction proposée** | Nouvelle valeur pour chaque variable concernée (plusieurs possibles dans la soumission), motif, référence de la pièce source. La valeur est contrôlée selon le dictionnaire. |
 | La valeur est exacte | **Valeur confirmée** | Justification et pièce source. |
 | Soumission en double | **Correction proposée → exclusion** | Sur une query de doublon uniquement ; indiquer la soumission conservée. |
+| Dose notée reçue à tort (âge minimal, ordre ou intervalle des doses) | **Correction proposée → « … n'a pas été reçu (confirmé sur le carnet) »** | Seul motif admis : vérifié sur le carnet. La plateforme met « Vaccin … reçu ? » à Non et vide les réponses qui en dépendent (date connue, date, motif de date manquante…). Référence de la source conseillée. |
 
 3. Si on ne peut ni corriger ni confirmer, l'assigné l'explique en commentaire. Seul le data manager peut alors déclarer la query « irrésoluble ».
 4. **Recharger les données du ménage** : une valeur corrigée (date de naissance, date de vaccination…) peut lever d'autres queries du même ménage. Après avoir proposé la correction, l'assigné clique sur « Recharger les données du ménage » (fiche d'une query de ce ménage). Les queries encore sans réponse dont l'erreur disparaît avec la correction passent en « Correction proposée » et suivent la query d'origine : elles sont fermées à la validation de sa correction et reviennent à l'assigné si elle est refusée. Rien n'est appliqué aux données avant la validation.
@@ -161,3 +162,4 @@ Ils sont revus *[à compléter : fréquence, instance]*.
 | 1.3 | 28/11/2026 | Envoi des observations de supervision dans les queries ; explications proposées aux binômes pour les paradonnées | *[à compléter]* |
 | 1.4 | 30/11/2026 | Rappel du caregiver jamais corrigé : corrections du rappel annulées, queries du rappel clôturées, rappel retiré des corrections proposées | *[à compléter]* |
 | 1.5 | 02/12/2026 | Reprise de sa réponse par le binôme pour la corriger, tant que le superviseur ne l'a pas validée (5.4) | *[à compléter]* |
+| 1.6 | 02/12/2026 | Dose notée reçue à tort : réponse « non reçue, confirmé sur le carnet » (âge minimal, ordre et intervalle des doses) (5.3) | *[à compléter]* |

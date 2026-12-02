@@ -103,6 +103,14 @@ export default function queryShowPage() {
                 el.disabled = !(active && shown);
             });
         });
+        // Dose non reçue (« not:k ») : corrections construites par la plateforme ; seules la source et le commentaire.
+        corrections.querySelectorAll('[data-not-received]').forEach((block) => {
+            const shown = choice === block.dataset.notReceived;
+            block.classList.toggle('d-none', !shown);
+            block.querySelectorAll('input').forEach((el) => {
+                el.disabled = !(active && shown);
+            });
+        });
     }
     pairChoice?.addEventListener('change', syncPair);
     // Questions du formulaire : libellé (nom de variable), filtrées selon le membre choisi ; saisie adaptée au type.

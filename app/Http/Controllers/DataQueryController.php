@@ -32,6 +32,7 @@ use App\Services\Export\DatasetExporter;
 use App\Services\Import\NormalizedSubmission;
 use App\Services\Import\SubmissionProcessor;
 use App\Services\Quality\CaregiverRecall;
+use App\Services\Quality\DoseNotReceived;
 use App\Services\Quality\QueryFocus;
 use App\Services\Quality\QueryWorkflow;
 use App\Services\Quality\RelatedFields;
@@ -267,7 +268,8 @@ class DataQueryController extends Controller
         // Corrections de cette réponse : proposées juste avant son enregistrement (les plus récentes l'emportent).
         $corrections = $response ? DataCorrection::where('data_query_id', $query->id)->where('status', DataCorrection::STATUS_REJECTED)
             ->where('decision_comment', DataCorrection::WITHDRAWN_NOTE)->where('proposed_at', '>=', $response->created_at->copy()->subSeconds(5))
-            ->orderBy('id')->get()->keyBy(fn (DataCorrection $c) => $c->variable.'@'.$c->instance_path) : collect();
+            // Collection simple : except()/only() d'une collection Eloquent filtrent par identifiant, pas par clé.
+            ->orderBy('id')->get()->toBase()->keyBy(fn (DataCorrection $c) => $c->variable.'@'.$c->instance_path) : collect();
         $status = $withdrawal->from_status;
         // Correction venue du rechargement des données (aucune valeur saisie) : rien à reprendre.
         if ($status === DataQuery::STATUS_CORRECTED && $corrections->isEmpty()) {
@@ -309,6 +311,16 @@ class DataQueryController extends Controller
             $rows = $field['pair'] ?: [$field];
             foreach ($rows as $row) {
                 $used[] = $row['variable'].'@'.($row['path'] ?? $field['path']);
+            }
+            // Dose déclarée non reçue : choix repris, avec la source et le commentaire.
+            foreach ($field['not_received'] ?? [] as $k => $entry) {
+                $c = $corrections->get($entry['changes'][0]['variable'].'@'.$entry['path']);
+                if ($previous['pair'] === null && $c && (string) $c->new_value === DoseNotReceived::NO) {
+                    [$previous['pair'], $previous['not_received']] = ['not:'.$k, $c];
+                    foreach ($entry['changes'] as $change) {
+                        $used[] = $change['variable'].'@'.$entry['path'];
+                    }
+                }
             }
             if ($field['pair'] && $previous['pair'] === null) {
                 $hit = array_keys(array_filter($field['pair'], fn (array $row) => $corrections->has($row['variable'].'@'.($row['path'] ?? $field['path']))));
@@ -563,13 +575,37 @@ class DataQueryController extends Controller
         }
         // Autres questions en cause (ex. VPO 2 pour « VPO 3 avant VPO 2 ») : l'agent choisit celle qui est fausse.
         $field['related'] = $related;
+        // Dose notée par erreur (âge minimal, ordre, intervalle) : « non reçue » d'après le carnet, pour chaque dose en cause.
+        $field['not_received'] = [];
+        if (in_array($query->rule_code, DoseNotReceived::RULES, true)) {
+            foreach (array_merge([$field], $related) as $k => $f) {
+                $path = $f['path'] ?? $field['path'];
+                $dose = DoseNotReceived::dose($f['variable']);
+                $changes = $dose ? DoseNotReceived::changes($clean, $dose['status'], $path) : [];
+                if ($changes) {
+                    $field['not_received'][$k] = ['label' => $dose['label'], 'path' => $path, 'changes' => array_map(fn (array $c) => $c + [
+                        'question' => self::questionLabel($dictionary->variable($c['variable'])) ?? $c['variable'],
+                        'from' => self::display($dictionary, $c['variable'], $c['current']),
+                        'to' => $c['new_value'] === null ? '(vide)' : self::display($dictionary, $c['variable'], $c['new_value']),
+                    ], $changes)];
+                }
+            }
+        }
         // Choix « quelle valeur est fausse » : la question de la query puis les autres, valeur lisible (date jj/mm/aaaa).
         // Règle avec un choix « aucune valeur fausse » (ex. MAJ_18, âge confirmé) : choix proposé même pour une seule question.
-        $field['pair'] = ($field['related'] || isset(self::NO_ERROR[$query->rule_code])) ? array_map(fn (array $f) => $f + [
+        $field['pair'] = ($field['related'] || $field['not_received'] || isset(self::NO_ERROR[$query->rule_code])) ? array_map(fn (array $f) => $f + [
             'display' => ($f['type'] === 'date' ? SubmissionProcessor::date($f['current'])?->format('d/m/Y') : null) ?? DataCorrection::displayFor($f['variable'], $f['current']),
         ], array_merge([$field], $field['related'])) : [];
 
         return $field;
+    }
+
+    /** Valeur lisible : date jj/mm/aaaa, sinon code et libellé du choix. */
+    private static function display(Dictionary $dictionary, string $variable, ?string $value): string
+    {
+        $date = ($dictionary->variable($variable)['base_type'] ?? null) === 'date' ? SubmissionProcessor::date($value)?->format('d/m/Y') : null;
+
+        return $date ?? DataCorrection::displayFor($variable, $value);
     }
 
     /** Libellé de la question dans le formulaire, sans balises (« 52. L'enfant a-t-il déjà reçu… »). */
@@ -769,6 +805,18 @@ class DataQueryController extends Controller
             }
             $status = $request->validated('status');
             $comment = $request->validated('comment');
+            // Dose non reçue (confirmé sur le carnet) : corrections construites ici, d'après le formulaire (« reçu ? » à
+            // Non, questions qui ne s'affichent plus vidées), motif « vérifié sur le carnet » seul.
+            if ($status === DataQuery::STATUS_CORRECTED && in_array($query->rule_code, DoseNotReceived::RULES, true)
+                && preg_match('/^not:(\d+)$/', (string) $request->validated('pair_choice'), $m)) {
+                $field = $this->correctionField($query);
+                $entry = $field['not_received'][(int) $m[1]] ?? throw new InvalidArgumentException("La dose n'est plus notée reçue : rechargez la page.");
+                $extra = $request->validated('not_received') ?? [];
+                $corrections = array_map(fn (array $c) => [
+                    'variable' => $c['variable'], 'instance_path' => $entry['path'], 'new_value' => $c['new_value'], 'reason' => DoseNotReceived::REASON,
+                    'source_reference' => $extra['source_reference'] ?? null, 'comment' => $extra['comment'] ?? null,
+                ], $entry['changes']);
+            }
             // Aucune valeur fausse (ex. erreur sur la carte CPS elle-même, ménage réellement sans adulte) : valeurs
             // confirmées, sans correction.
             if ($status === DataQuery::STATUS_CORRECTED && in_array($request->validated('pair_choice'), ['none', 'card'], true) && isset(self::NO_ERROR[$query->rule_code])) {

@@ -38,6 +38,10 @@ class QueryStatusRequest extends FormRequest
             'password' => ['nullable', 'string', 'max:255'],
             'pair_choice' => ['nullable', 'string', 'max:10'],
             'explanation' => ['nullable', 'string', 'max:255'],
+            // Dose non reçue (confirmé sur le carnet) : source et commentaire communs aux corrections.
+            'not_received' => ['nullable', 'array'],
+            'not_received.source_reference' => ['nullable', 'string', 'max:255'],
+            'not_received.comment' => ['nullable', 'string', 'max:2000'],
             'corrections' => ['nullable', 'array', 'max:20'],
             'corrections.*.variable' => ['nullable', 'string', 'max:255'],
             'corrections.*.instance_path' => ['nullable', 'string', 'max:255'],

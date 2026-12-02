@@ -176,9 +176,9 @@ Recopiées dans chaque query et dans les exports ; modifiables par règle (Param
 | `ELIG_AGE_DOB` | Recouper l'âge déclaré ({valeur}) et la date de naissance ({attendu}) avec le caregiver ou le document, puis corriger la valeur erronée. |
 | `VAC_BEFORE_DOB` | Relire sur le carnet la date « {question} » ({valeur}) et la date de naissance ; corriger l'erreur de saisie (jour/mois inversés, année). |
 | `VAC_AFTER_INTERVIEW` | La date « {question} » ({valeur}) est postérieure à l'interview : relire le carnet et corriger (erreur d'année probable). |
-| `VAC_DOSE_ORDER` | Relire sur le carnet les dates de la série ; corriger l'inversion des doses ou du jour et du mois pour « {question} ». |
-| `VAC_DOSE_INTERVAL` | Vérifier sur le carnet les dates des deux doses ({valeur} d'écart). Si elles sont exactes, justifier (rattrapage). |
-| `VAC_MIN_AGE` | Vérifier la date « {question} » et la date de naissance. Si elles sont exactes, justifier (dose administrée précocement). |
+| `VAC_DOSE_ORDER` | Relire sur le carnet les dates de la série ; corriger l'inversion des doses ou du jour et du mois pour « {question} », ou déclarer non reçue une dose absente du carnet. |
+| `VAC_DOSE_INTERVAL` | Vérifier sur le carnet les dates des deux doses ({valeur} d'écart). Une dose absente du carnet est déclarée non reçue ; si elles sont exactes, justifier (rattrapage). |
+| `VAC_MIN_AGE` | Vérifier la date « {question} » et la date de naissance. Déclarer la dose non reçue si le carnet le confirme ; si elles sont exactes, justifier (dose administrée précocement). |
 | `VAC_STATUS_MISMATCH` | Harmoniser le statut « reçu » et la date selon le carnet : corriger « {question} » ou supprimer la date. |
 | `CARD_NO_DATES` | Le carnet a été vu : saisir les dates de vaccination, ou le motif de date manquante pour chaque vaccin. |
 | `PHOTO_CHECK` | Corriger « {question} » dans ODK Central d'après la photo : {attendu} au lieu de {valeur}. |
