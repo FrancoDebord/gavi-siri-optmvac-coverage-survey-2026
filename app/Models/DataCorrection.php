@@ -26,6 +26,9 @@ class DataCorrection extends Model
     /** La valeur reçue d'ODK a changé depuis la proposition : correction suspendue, à revoir. */
     public const STATUS_CONFLICT = 'conflit';
 
+    /** Motif d'une correction proposée retirée par son auteur (réponse reprise avant la validation du superviseur). */
+    public const WITHDRAWN_NOTE = 'Retirée : réponse reprise par le binôme pour être modifiée.';
+
     /** Pseudo-variable : exclusion de la soumission de la base nettoyée (doublon). */
     public const EXCLUSION = '__exclusion';
 

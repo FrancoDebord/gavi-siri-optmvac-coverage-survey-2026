@@ -279,6 +279,20 @@
                 </div>
             @endif
 
+            @if (\App\Services\Quality\QueryWorkflow::canWithdraw($user, $query))
+                <div class="card mb-3 border-warning-subtle">
+                    <div class="card-header"><i class="bi bi-pencil-square me-1"></i>Modifier la réponse</div>
+                    <div class="card-body">
+                        <div class="small mb-2">Une erreur dans la réponse envoyée ? Tant que le superviseur ne l'a pas validée, vous pouvez la reprendre : la query vous revient{{ $query->status === \App\Models\DataQuery::STATUS_CORRECTED ? ', les corrections proposées sont retirées (elles restent au registre)' : '' }} et vous répondez à nouveau. Une fois validée par le superviseur, elle n'est plus modifiable.</div>
+                        <form method="POST" action="{{ route('queries.withdraw', $query) }}" data-confirm-variant="warning" data-confirm-title="Modifier la réponse" data-confirm="Reprendre la réponse de la query {{ $query->code }} pour la modifier ? Elle ne sera plus chez le superviseur tant que vous ne l'aurez pas renvoyée.">
+                            @csrf
+                            <input name="comment" class="form-control mb-2" maxlength="2000" placeholder="Erreur à corriger (facultatif)">
+                            <button class="btn btn-outline-warning w-100"><i class="bi bi-arrow-counterclockwise me-1"></i>Reprendre ma réponse pour la corriger</button>
+                        </form>
+                    </div>
+                </div>
+            @endif
+
             @if ($options->isNotEmpty() || $user->can('comment', $query))
                 <div class="card mb-3">
                     <div class="card-header">Traitement</div>
@@ -508,7 +522,7 @@
                                 </div>
                                 <div>{{ $correction->displayValue($correction->old_value) }} <i class="bi bi-arrow-right"></i> <strong>{{ $correction->displayValue($correction->new_value) }}</strong> <span class="text-muted">(ODK : {{ $correction->displayValue($correction->source_value) }})</span></div>
                                 <div class="text-muted">{{ $correction->reasonLabel() }}{{ $correction->source_reference ? ' · '.$correction->source_reference : '' }}{{ $correction->comment ? ' · '.$correction->comment : '' }}</div>
-                                <div class="text-muted">Proposée par {{ $correction->proposer?->name ?? 'Système' }} le {{ $correction->proposed_at->format('d/m/Y H:i') }}@if ($correction->decider) · {{ $correction->status === 'rejetee' ? 'rejetée' : 'décidée' }} par {{ $correction->decider->name }} le {{ $correction->decided_at?->format('d/m/Y H:i') }}@endif @if ($correction->signed)<span class="badge text-bg-success ms-1"><i class="bi bi-pen me-1"></i>signée</span>@endif</div>
+                                <div class="text-muted">Proposée par {{ $correction->proposer?->name ?? 'Système' }} le {{ $correction->proposed_at->format('d/m/Y H:i') }}@if ($correction->decider) · {{ $correction->status === 'rejetee' ? ($correction->decision_comment === \App\Models\DataCorrection::WITHDRAWN_NOTE ? 'retirée' : 'rejetée') : 'décidée' }} par {{ $correction->decider->name }} le {{ $correction->decided_at?->format('d/m/Y H:i') }}@endif @if ($correction->signed)<span class="badge text-bg-success ms-1"><i class="bi bi-pen me-1"></i>signée</span>@endif</div>
                                 @if ($correction->decision_comment)<div class="text-muted fst-italic">{{ $correction->decision_comment }}</div>@endif
                             </li>
                         @endforeach

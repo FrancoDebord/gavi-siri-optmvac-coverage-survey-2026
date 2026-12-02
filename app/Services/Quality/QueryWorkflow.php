@@ -229,6 +229,57 @@ class QueryWorkflow
         return $query;
     }
 
+    /**
+     * Le binôme peut-il reprendre sa réponse pour la modifier ? Tant qu'elle attend la vérification du superviseur :
+     * une fois validée (superviseur, validation finale, application immédiate), elle n'est plus modifiable.
+     */
+    public static function canWithdraw(User $user, DataQuery $query): bool
+    {
+        return in_array($query->status, DataQuery::RESPONSES, true) && Gate::forUser($user)->allows('respond', $query);
+    }
+
+    /**
+     * Reprise de la réponse par le binôme (erreur dans sa correction ou sa justification) : la query revient à
+     * « Assignée » (ou « Ouverte »), les corrections proposées sont retirées (conservées au registre) et il peut
+     * répondre à nouveau.
+     */
+    public function withdraw(DataQuery $query, User $user, ?string $comment = null): DataQuery
+    {
+        DB::transaction(function () use ($query, $user, $comment) {
+            // Statut relu sous verrou : le superviseur a pu valider entre l'affichage de la page et la reprise.
+            $query->status = DataQuery::whereKey($query->id)->lockForUpdate()->value('status');
+            if (! self::canWithdraw($user, $query)) {
+                throw new InvalidArgumentException(in_array($query->status, [DataQuery::STATUS_SUPERVISED, DataQuery::STATUS_VALIDATED, DataQuery::STATUS_UNRESOLVABLE], true)
+                    ? 'La réponse a déjà été validée : elle ne peut plus être modifiée. Demandez au superviseur ou au data manager de la rejeter.'
+                    : 'Vous ne pouvez pas reprendre cette réponse.');
+            }
+            $from = $query->status;
+            $this->cleaning->decide($query, false, $user, false, DataCorrection::WITHDRAWN_NOTE);
+            $this->cleaning->releaseDependents($query, $user, 'La réponse de la query d\'origine a été reprise par le binôme pour être modifiée');
+
+            $query->status = $query->assigned_to ? DataQuery::STATUS_SENT : DataQuery::STATUS_OPEN;
+            $query->responded_by = $query->responded_at = null;
+            $query->supervised_by = $query->supervised_at = null;
+            $query->validated_by = $query->resolved_at = $query->closed_at = null;
+            $query->closes_as = null;
+            $query->resolved_by_query_id = null;
+            $query->auto_closed = false;
+            $query->save();
+
+            QueryEvent::create([
+                'data_query_id' => $query->id,
+                'user_id' => $user->id,
+                'type' => 'status',
+                'from_status' => $from,
+                'to_status' => $query->status,
+                'comment' => trim('Réponse reprise par le binôme pour être modifiée. '.trim((string) $comment)),
+            ]);
+        });
+        DashboardCache::bump();
+
+        return $query;
+    }
+
     /** Résultat de la dernière application immédiate (pour le message à l'utilisateur). */
     public ?array $lastAutoApply = null;
 

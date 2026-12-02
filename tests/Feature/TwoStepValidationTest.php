@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\DataCorrection;
 use App\Models\DataQuery;
 use App\Models\HealthZone;
+use App\Models\Team;
 use App\Models\User;
 use App\Services\Import\NormalizedSubmission;
 use App\Services\Import\SubmissionProcessor;
@@ -121,6 +122,38 @@ class TwoStepValidationTest extends TestCase
         $this->assertTrue(in_array($query->status, DataQuery::UNRESOLVED, true));
         $this->assertNull($query->supervised_by);
         $this->actingAs($this->team)->get(route('team.queries'))->assertSee($query->code);
+    }
+
+    public function test_team_can_take_back_its_response_until_the_supervisor_validates_it(): void
+    {
+        $this->respond();
+        $this->actingAs($this->team)->get(route('queries.show', $this->query))->assertOk()->assertSee('Reprendre ma réponse pour la corriger');
+
+        // Reprise : la query revient au binôme, la correction proposée est retirée (conservée au registre).
+        $this->actingAs($this->team)->post(route('queries.withdraw', $this->query), ['comment' => 'Mauvaise date recopiée'])
+            ->assertSessionHasNoErrors()->assertSessionHas('success');
+        $query = $this->query->fresh();
+        $this->assertTrue(in_array($query->status, DataQuery::UNRESOLVED, true));
+        $this->assertNull($query->responded_by);
+        $correction = DataCorrection::where('data_query_id', $query->id)->firstOrFail();
+        $this->assertSame(DataCorrection::STATUS_REJECTED, $correction->status);
+        $this->assertSame(DataCorrection::WITHDRAWN_NOTE, $correction->decision_comment);
+        $this->actingAs($this->team)->get(route('queries.show', $query))->assertOk()->assertSee('retirée par')
+            ->assertDontSee('Reprendre ma réponse pour la corriger');
+
+        // Nouvelle réponse, validée par le superviseur : le binôme n'a plus la main.
+        $this->respond();
+        $this->move($this->supervisor, DataQuery::STATUS_SUPERVISED)->assertSessionHasNoErrors();
+        $this->actingAs($this->team)->get(route('queries.show', $this->query))->assertOk()->assertDontSee('Reprendre ma réponse pour la corriger');
+        $this->actingAs($this->team)->post(route('queries.withdraw', $this->query))->assertSessionHasErrors('status');
+        $this->assertSame(DataQuery::STATUS_SUPERVISED, $this->query->fresh()->status);
+        $this->assertSame(DataCorrection::STATUS_PROPOSED, DataCorrection::where('data_query_id', $this->query->id)->latest('id')->value('status'));
+
+        // Un autre binôme ne peut pas reprendre la réponse.
+        $this->move($this->admin, DataQuery::STATUS_OPEN, ['comment' => 'Retour'])->assertSessionHasNoErrors();
+        $this->respond();
+        $stranger = $this->user(User::ROLE_TEAM, ['team_id' => Team::whereKeyNot($this->query->collector->team_id)->value('id')]);
+        $this->actingAs($stranger)->post(route('queries.withdraw', $this->query))->assertForbidden();
     }
 
     public function test_menu_counters_lead_to_each_step(): void

@@ -207,6 +207,7 @@ Route::middleware(['auth', 'active'])->group(function () {
 
     // Traitement des queries : droits vérifiés par la politique (assigné, équipe de traitement, data manager).
     Route::post('/queries/{query}/statut', [DataQueryController::class, 'updateStatus'])->whereNumber('query')->name('queries.status')->middleware('throttle:60,1');
+    Route::post('/queries/{query}/reprendre', [DataQueryController::class, 'withdraw'])->whereNumber('query')->name('queries.withdraw')->middleware('throttle:30,1');
     Route::post('/queries/{query}/commentaire', [DataQueryController::class, 'comment'])->whereNumber('query')->name('queries.comment')->middleware('throttle:60,1');
     Route::post('/queries/{query}/suggestion', [DataQueryController::class, 'suggest'])->whereNumber('query')->name('queries.suggest')->middleware('throttle:60,1');
     Route::post('/queries/{query}/recharger', [DataQueryController::class, 'reload'])->whereNumber('query')->name('queries.reload')->middleware('throttle:10,1');

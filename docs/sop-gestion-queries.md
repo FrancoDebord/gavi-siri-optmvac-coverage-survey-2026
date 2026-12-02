@@ -90,6 +90,8 @@ Le data manager revoit ces corrections dans le registre (« À revoir »). Il pe
 - **Valide** (« Valider (vérification du superviseur) ») : la query passe au statut « Validée par le superviseur » et part à la validation finale. Rien n'est encore appliqué à la base nettoyée.
 - ou **Rejette** (motif obligatoire) : la query revient au binôme et les corrections proposées sont rejetées.
 
+**Modification de la réponse par le binôme.** Tant que le superviseur ne l'a pas validée, le binôme qui s'aperçoit d'une erreur dans sa réponse peut la reprendre (« Reprendre ma réponse pour la corriger », précision facultative) : la query lui revient, les corrections proposées sont retirées (elles restent au registre) et il répond à nouveau. Une fois la réponse validée par le superviseur (ou fermée par la validation finale), le binôme ne peut plus la modifier : seuls le superviseur, l'administrateur ou le data manager peuvent la rejeter.
+
 Un superviseur ne vérifie jamais sa propre réponse. L'administrateur et le data manager peuvent faire cette vérification. Le data manager peut aussi confier la vérification d'une query à une personne désignée (superviseur, validateur).
 
 **Étape 2 – Validation finale (administrateur, data manager).** Menu **« Validation finale »** : les réponses vérifiées par les superviseurs. Elle se fait à l'unité ou **en bloc** (sélection dans la liste, action « Validation finale et fermeture », une seule signature). L'administrateur peut aussi valider directement une réponse non vérifiée.
@@ -158,3 +160,4 @@ Ils sont revus *[à compléter : fréquence, instance]*.
 | 1.2 | 22/11/2026 | Rechargement des données du ménage : les queries levées par une correction proposée la suivent (5.3, point 4) | *[à compléter]* |
 | 1.3 | 28/11/2026 | Envoi des observations de supervision dans les queries ; explications proposées aux binômes pour les paradonnées | *[à compléter]* |
 | 1.4 | 30/11/2026 | Rappel du caregiver jamais corrigé : corrections du rappel annulées, queries du rappel clôturées, rappel retiré des corrections proposées | *[à compléter]* |
+| 1.5 | 02/12/2026 | Reprise de sa réponse par le binôme pour la corriger, tant que le superviseur ne l'a pas validée (5.4) | *[à compléter]* |

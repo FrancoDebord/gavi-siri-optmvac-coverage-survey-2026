@@ -678,6 +678,20 @@ class DataQueryController extends Controller
         });
     }
 
+    /** Reprise de sa réponse par le binôme, pour la corriger, tant que le superviseur ne l'a pas validée. */
+    public function withdraw(Request $request, DataQuery $query, QueryWorkflow $workflow): RedirectResponse
+    {
+        $this->authorize('respond', $query);
+        $data = $request->validate(['comment' => ['nullable', 'string', 'max:2000']], [], ['comment' => 'précision']);
+        try {
+            $workflow->withdraw($query, $request->user(), $data['comment'] ?? null);
+        } catch (InvalidArgumentException $e) {
+            return back()->withErrors(['status' => $e->getMessage()]);
+        }
+
+        return back()->with('success', 'Réponse reprise : modifiez-la puis renvoyez-la au superviseur.');
+    }
+
     public function comment(QueryCommentRequest $request, DataQuery $query, QueryWorkflow $workflow): RedirectResponse
     {
         $this->authorize('comment', $query);
