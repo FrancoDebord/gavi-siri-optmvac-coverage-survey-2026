@@ -36,6 +36,8 @@ return [
         'client_secret' => env('MS_GRAPH_CLIENT_SECRET'),
         'sender' => env('MS_GRAPH_SENDER_EMAIL'),
         'sender_name' => env('MS_GRAPH_SENDER_NAME'),
+        // Domaines des autres boîtes utilisables comme expéditeur (séparés par des virgules ; vide : celui de l'expéditeur).
+        'sender_domains' => env('MS_GRAPH_SENDER_DOMAINS'),
     ],
 
     'postmark' => [

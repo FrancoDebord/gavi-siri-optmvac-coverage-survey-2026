@@ -2,6 +2,7 @@
 
 namespace App\Mail;
 
+use App\Mail\Transport\GraphTransport;
 use App\Models\AgentDocument;
 use App\Models\DocumentSpace;
 use App\Models\User;
@@ -12,6 +13,7 @@ use Illuminate\Mail\Mailables\Address;
 use Illuminate\Mail\Mailables\Attachment;
 use Illuminate\Mail\Mailables\Content;
 use Illuminate\Mail\Mailables\Envelope;
+use Illuminate\Mail\Mailables\Headers;
 use Illuminate\Support\Collection;
 
 /**
@@ -32,14 +34,24 @@ class AgentDocumentsMail extends Mailable
         public ?string $note,
         public bool $attachFiles,
         public ?User $sender = null,
+        public ?string $fromAddress = null,
+        public ?string $fromName = null,
     ) {}
 
     public function envelope(): Envelope
     {
         return new Envelope(
+            // Expéditeur choisi (boîte d'un domaine autorisé), sinon l'expéditeur par défaut de la plateforme.
+            from: $this->fromAddress ? new Address($this->fromAddress, $this->fromName) : null,
             subject: $this->subjectLine,
             replyTo: $this->sender?->email ? [new Address($this->sender->email, $this->sender->name)] : [],
         );
+    }
+
+    /** Microsoft Graph : envoi depuis la boîte choisie (voir GraphTransport). */
+    public function headers(): Headers
+    {
+        return new Headers(text: $this->fromAddress ? [GraphTransport::SENDER_HEADER => $this->fromAddress] : []);
     }
 
     public function content(): Content

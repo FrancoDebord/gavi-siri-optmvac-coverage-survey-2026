@@ -6,6 +6,11 @@ export default function photoProjectsPage() {
     const subject = document.querySelector('[data-mail-subject]');
     const choices = document.querySelectorAll('[data-mail-type]');
     let proposed = [...choices].find((c) => c.checked)?.dataset.subject ?? subject?.value;
+    // Autre adresse d'expéditeur : saisir l'adresse coche « Autre adresse ».
+    document.querySelector('[data-sender-email]')?.addEventListener('input', () => {
+        const other = document.getElementById('sender-autre');
+        if (other) other.checked = true;
+    });
     choices.forEach((choice) => choice.addEventListener('change', () => {
         if (subject && subject.value === proposed) subject.value = choice.dataset.subject;
         proposed = choice.dataset.subject;

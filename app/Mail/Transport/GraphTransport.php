@@ -43,13 +43,42 @@ class GraphTransport extends AbstractTransport
         return new self($config['tenant_id'], $config['client_id'], $config['client_secret'], $config['sender'], $config['sender_name'] ?? null);
     }
 
+    /**
+     * En-tête posé par un e-mail qui part d'une autre boîte que l'expéditeur par défaut (ex. adresse de la personne
+     * qui envoie les documents). Seules les adresses des domaines autorisés sont acceptées.
+     */
+    public const SENDER_HEADER = 'X-Graph-Sender';
+
+    /** Domaines des boîtes depuis lesquelles l'application peut envoyer (par défaut, celui de l'expéditeur). */
+    public static function senderDomains(): array
+    {
+        $domains = array_filter(array_map(fn ($d) => mb_strtolower(trim($d)), explode(',', (string) config('services.ms_graph.sender_domains'))));
+        if ($domains === [] && str_contains((string) config('services.ms_graph.sender'), '@')) {
+            $domains = [mb_strtolower(substr(strrchr((string) config('services.ms_graph.sender'), '@'), 1))];
+        }
+
+        return array_values($domains);
+    }
+
+    /** Adresse utilisable comme expéditeur : boîte d'un domaine autorisé. */
+    public static function allowedSender(?string $address): bool
+    {
+        $address = mb_strtolower(trim((string) $address));
+
+        return filter_var($address, FILTER_VALIDATE_EMAIL) !== false && in_array(substr(strrchr($address, '@'), 1), self::senderDomains(), true);
+    }
+
     protected function doSend(SentMessage $message): void
     {
         $email = MessageConverter::toEmail($message->getOriginalMessage());
+        // Expéditeur demandé par l'e-mail (domaine autorisé), sinon la boîte par défaut.
+        $requested = $email->getHeaders()->get(self::SENDER_HEADER)?->getBodyAsString();
+        $email->getHeaders()->remove(self::SENDER_HEADER);
+        $sender = self::allowedSender($requested) ? mb_strtolower(trim($requested)) : $this->sender;
 
         $response = Http::withToken($this->token())->acceptJson()->timeout(30)
-            ->post('https://graph.microsoft.com/v1.0/users/'.rawurlencode($this->sender).'/sendMail', [
-                'message' => $this->payload($email),
+            ->post('https://graph.microsoft.com/v1.0/users/'.rawurlencode($sender).'/sendMail', [
+                'message' => $this->payload($email, $sender),
                 'saveToSentItems' => true,
             ]);
         if (! $response->successful()) {
@@ -78,8 +107,11 @@ class GraphTransport extends AbstractTransport
         return $response->json('access_token');
     }
 
-    private function payload(Email $email): array
+    private function payload(Email $email, ?string $sender = null): array
     {
+        $sender ??= $this->sender;
+        // Boîte par défaut : nom configuré ; autre boîte : nom donné par l'e-mail (sinon celui de la boîte).
+        $name = $sender === $this->sender ? ($this->senderName ?: ($email->getFrom()[0] ?? null)?->getName()) : ($email->getFrom()[0] ?? null)?->getName();
         $addresses = fn (array $list) => array_map(fn (Address $a) => ['emailAddress' => array_filter(['address' => $a->getAddress(), 'name' => $a->getName() ?: null])], $list);
         $html = $email->getHtmlBody();
 
@@ -88,8 +120,8 @@ class GraphTransport extends AbstractTransport
             'body' => $html !== null
                 ? ['contentType' => 'HTML', 'content' => is_resource($html) ? stream_get_contents($html) : (string) $html]
                 : ['contentType' => 'Text', 'content' => (string) (is_resource($email->getTextBody()) ? stream_get_contents($email->getTextBody()) : $email->getTextBody())],
-            // Expéditeur : la boîte autorisée (Graph envoie toujours depuis elle), avec le nom configuré.
-            'from' => ['emailAddress' => array_filter(['address' => $this->sender, 'name' => $this->senderName ?: ($email->getFrom()[0] ?? null)?->getName()])],
+            // Expéditeur : la boîte depuis laquelle Graph envoie.
+            'from' => ['emailAddress' => array_filter(['address' => $sender, 'name' => $name ?: null])],
             'toRecipients' => $addresses($email->getTo()),
             'ccRecipients' => $addresses($email->getCc()),
             'bccRecipients' => $addresses($email->getBcc()),

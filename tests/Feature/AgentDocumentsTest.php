@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Mail\AgentDocumentsMail;
+use App\Mail\Transport\GraphTransport;
 use App\Models\AgentDocument;
 use App\Models\AuditLog;
 use App\Models\Collector;
@@ -13,8 +14,11 @@ use App\Models\User;
 use Database\Seeders\RolesAndPermissionsSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Storage;
+use Symfony\Component\Mime\Address;
+use Symfony\Component\Mime\Email;
 use Tests\TestCase;
 
 class AgentDocumentsTest extends TestCase
@@ -208,6 +212,61 @@ class AgentDocumentsTest extends TestCase
         $this->get(str_replace('type=facture', 'type=rapport', $sent->link))->assertForbidden();
         $this->travel(8)->days();
         $this->get($sent->link)->assertForbidden();
+    }
+
+    public function test_documents_can_be_sent_from_another_mailbox_of_the_organisation(): void
+    {
+        Mail::fake();
+        config(['services.ms_graph.sender' => 'noreply@airid-africa.com', 'services.ms_graph.sender_domains' => null]);
+        $space = $this->space();
+        $this->unlock($space);
+        $this->post(route('documents.public.upload', $space->token), ['collector_id' => $this->agent->id, 'type' => 'facture', 'files' => [$this->pdf()]]);
+        $pi = $this->user(User::ROLE_PI, ['email' => 'Coordination@airid-africa.com', 'name' => 'Coordination']);
+        $page = route('document-spaces.show', $space);
+        $this->actingAs($pi)->get($page)->assertSee('id="sender-moi"', false)->assertSee('@airid-africa.com');
+        $send = fn (array $sender) => $this->actingAs($pi)->from($page)->post(route('document-spaces.email', $space), ['recipients' => 'compta@exemple.org', 'subject' => 'Factures'] + $sender);
+
+        // Adresse hors de l'organisation : refusée.
+        $send(['sender' => 'autre', 'sender_email' => 'quelquun@gmail.com'])->assertSessionHasErrors('sender_email');
+        Mail::assertNothingSent();
+
+        // Sa propre adresse, puis une autre boîte de l'organisation.
+        $send(['sender' => 'moi'])->assertSessionHasNoErrors();
+        Mail::assertSent(AgentDocumentsMail::class, fn (AgentDocumentsMail $mail) => $mail->hasFrom('coordination@airid-africa.com', 'Coordination'));
+        $send(['sender' => 'autre', 'sender_email' => 'Finances@AIRID-africa.com'])->assertSessionHasNoErrors();
+        Mail::assertSent(AgentDocumentsMail::class, fn (AgentDocumentsMail $mail) => $mail->fromAddress === 'finances@airid-africa.com');
+        $this->actingAs($pi)->get($page)->assertSee('(depuis finances@airid-africa.com)');
+    }
+
+    public function test_graph_sends_from_the_requested_mailbox_of_an_allowed_domain_only(): void
+    {
+        config(['services.ms_graph' => ['tenant_id' => 't', 'client_id' => 'c', 'client_secret' => 's', 'sender' => 'noreply@airid-africa.com', 'sender_name' => 'No Reply AIRID', 'sender_domains' => null]]);
+        Http::fake([
+            'login.microsoftonline.com/*' => Http::response(['access_token' => 'jeton', 'expires_in' => 3600]),
+            'graph.microsoft.com/*' => Http::response(null, 202),
+        ]);
+        $transport = GraphTransport::fromConfig();
+        $mail = function (?string $mailbox) {
+            $email = (new Email)->from(new Address($mailbox ?? 'noreply@airid-africa.com', 'Coordination'))
+                ->to('compta@exemple.org')->subject('Factures')->text('Bonjour');
+            if ($mailbox) {
+                $email->getHeaders()->addTextHeader(GraphTransport::SENDER_HEADER, $mailbox);
+            }
+
+            return $email;
+        };
+
+        $transport->send($mail('coordination@airid-africa.com'));
+        $transport->send($mail('pirate@exemple.org'));
+        $transport->send($mail(null));
+
+        $posts = collect(Http::recorded())->map(fn ($pair) => $pair[0])->filter(fn ($r) => str_contains($r->url(), 'sendMail'))->values();
+        $this->assertStringContainsString('/users/coordination%40airid-africa.com/sendMail', $posts[0]->url());
+        $this->assertSame('coordination@airid-africa.com', $posts[0]['message']['from']['emailAddress']['address']);
+        $this->assertSame('Coordination', $posts[0]['message']['from']['emailAddress']['name']);
+        // Domaine non autorisé, ou aucune demande : boîte par défaut.
+        $this->assertStringContainsString('/users/noreply%40airid-africa.com/sendMail', $posts[1]->url());
+        $this->assertSame('No Reply AIRID', $posts[2]['message']['from']['emailAddress']['name']);
     }
 
     public function test_heavy_selection_is_sent_as_a_link_only(): void

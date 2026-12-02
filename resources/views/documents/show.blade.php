@@ -11,7 +11,7 @@
     </x-page-header>
 
     {{-- Envoi par e-mail de la sélection (filtres de la liste des documents) --}}
-    <div id="send-mail" class="collapse @if ($errors->has('recipients') || $errors->has('subject')) show @endif mb-3">
+    <div id="send-mail" class="collapse @if ($errors->hasAny(['recipients', 'subject', 'sender_email'])) show @endif mb-3">
         <div class="card border-primary">
             <div class="card-header"><i class="bi bi-envelope me-1"></i>Envoyer par e-mail
                 @if (\Illuminate\Support\Arr::except($query, ['type']))<span class="text-muted small ms-1">documents de la sélection (statut, agent, zone)</span>@endif</div>
@@ -47,6 +47,34 @@
                                value="{{ old('subject', \App\Http\Controllers\DocumentSpaceController::defaultSubject($space, $mailType ?: null)) }}" data-mail-subject>
                         @error('subject')<div class="invalid-feedback">{{ $message }}</div>@enderror
                     </div>
+                    {{-- Expéditeur : No Reply par défaut, sa propre adresse, ou une autre boîte de l'organisation. --}}
+                    @php($senderChoice = old('sender', 'defaut'))
+                    @php($senderDomains = \App\Mail\Transport\GraphTransport::senderDomains())
+                    @php($ownAllowed = \App\Mail\Transport\GraphTransport::allowedSender(auth()->user()->email))
+                    <fieldset class="col-12">
+                        <legend class="form-label fs-6 mb-1">Expéditeur</legend>
+                        <div class="d-flex flex-wrap align-items-center gap-3">
+                            <div class="form-check mb-0">
+                                <input class="form-check-input" type="radio" name="sender" id="sender-defaut" value="defaut" @checked($senderChoice === 'defaut')>
+                                <label class="form-check-label" for="sender-defaut">{{ config('services.ms_graph.sender_name') ?: config('mail.from.name') }} <span class="text-muted small">({{ config('services.ms_graph.sender') ?: config('mail.from.address') }})</span></label>
+                            </div>
+                            @if ($ownAllowed)
+                                <div class="form-check mb-0">
+                                    <input class="form-check-input" type="radio" name="sender" id="sender-moi" value="moi" @checked($senderChoice === 'moi')>
+                                    <label class="form-check-label" for="sender-moi">Moi <span class="text-muted small">({{ auth()->user()->email }})</span></label>
+                                </div>
+                            @endif
+                            <div class="form-check mb-0 d-flex align-items-center gap-2">
+                                <input class="form-check-input" type="radio" name="sender" id="sender-autre" value="autre" @checked($senderChoice === 'autre')>
+                                <label class="form-check-label text-nowrap" for="sender-autre">Autre adresse</label>
+                                <input type="email" name="sender_email" maxlength="255" value="{{ old('sender_email') }}" data-sender-email
+                                       class="form-control form-control-sm @error('sender_email') is-invalid @enderror" style="min-width: 16rem"
+                                       placeholder="{{ $senderDomains ? 'prenom.nom@'.$senderDomains[0] : 'adresse@organisation.org' }}" aria-label="Autre adresse d'expéditeur">
+                            </div>
+                        </div>
+                        @error('sender_email')<div class="text-danger small mt-1">{{ $message }}</div>@enderror
+                        <div class="form-text">Boîte de l'organisation seulement ({{ implode(', ', array_map(fn ($d) => '@'.$d, $senderDomains)) ?: 'domaine de l\'expéditeur par défaut' }}) ; le message est aussi enregistré dans ses éléments envoyés.</div>
+                    </fieldset>
                     <div class="col-12">
                         <label for="mail-message" class="form-label">Message</label>
                         <textarea id="mail-message" name="message" rows="3" maxlength="3000" class="form-control" placeholder="Bonjour, veuillez trouver ci-joint… (facultatif)">{{ old('message') }}</textarea>
@@ -64,7 +92,7 @@
                     <div class="small fw-semibold mb-1">Derniers envois</div>
                     <ul class="list-unstyled small mb-0">
                         @foreach ($sends as $send)
-                            <li class="text-muted">{{ $send->created_at->format('d/m/Y H:i') }} · {{ $send->user?->name ?? '—' }} → {{ $send->properties['destinataires'] ?? '' }} · {{ $send->properties['documents'] ?? 0 }} {{ match ($send->properties['type'] ?? null) { 'facture' => 'facture(s)', 'rapport' => 'rapport(s)', default => 'document(s)' } }}</li>
+                            <li class="text-muted">{{ $send->created_at->format('d/m/Y H:i') }} · {{ $send->user?->name ?? '—' }}@if ($send->properties['expediteur'] ?? null) (depuis {{ $send->properties['expediteur'] }})@endif →{{ $send->properties['destinataires'] ?? '' }} · {{ $send->properties['documents'] ?? 0 }} {{ match ($send->properties['type'] ?? null) { 'facture' => 'facture(s)', 'rapport' => 'rapport(s)', default => 'document(s)' } }}</li>
                         @endforeach
                     </ul>
                 @endif

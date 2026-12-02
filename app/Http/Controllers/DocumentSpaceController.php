@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Mail\AgentDocumentsMail;
+use App\Mail\Transport\GraphTransport;
 use App\Models\AgentDocument;
 use App\Models\AuditLog;
 use App\Models\Collector;
@@ -219,7 +220,20 @@ class DocumentSpaceController extends Controller
             'recipients' => ['required', 'string', 'max:2000'],
             'subject' => ['required', 'string', 'max:200'],
             'message' => ['nullable', 'string', 'max:3000'],
-        ], [], ['recipients' => 'destinataires', 'subject' => 'objet', 'message' => 'message']);
+            'sender' => ['nullable', 'in:defaut,moi,autre'],
+            'sender_email' => ['nullable', 'required_if:sender,autre', 'string', 'max:255'],
+        ], [], ['recipients' => 'destinataires', 'subject' => 'objet', 'message' => 'message', 'sender' => 'expéditeur', 'sender_email' => 'adresse d\'expéditeur']);
+
+        // Expéditeur : boîte par défaut (No Reply), la sienne, ou une autre boîte d'un domaine autorisé.
+        [$fromAddress, $fromName] = match ($data['sender'] ?? 'defaut') {
+            'moi' => [mb_strtolower((string) $request->user()->email), $request->user()->name],
+            'autre' => [mb_strtolower(trim((string) $data['sender_email'])), null],
+            default => [null, null],
+        };
+        if ($fromAddress !== null && ! GraphTransport::allowedSender($fromAddress)) {
+            return back()->withInput()->withErrors(['sender_email' => 'Expéditeur refusé : '.($fromAddress ?: 'adresse vide').'. Seules les adresses '
+                .implode(', ', array_map(fn ($d) => '@'.$d, GraphTransport::senderDomains())).' peuvent envoyer.']);
+        }
 
         // Adresses séparées par des virgules, points-virgules, espaces ou retours à la ligne.
         $recipients = collect(preg_split('/[\s,;]+/', $data['recipients'], -1, PREG_SPLIT_NO_EMPTY))->map(fn ($a) => mb_strtolower(trim($a)))->unique()->values();
@@ -242,14 +256,14 @@ class DocumentSpaceController extends Controller
         $attach = $documents->sum('size') <= self::ATTACH_MAX_BYTES;
 
         try {
-            Mail::to($recipients->all())->send(new AgentDocumentsMail($space, $documents, $link, $expires, $data['subject'], $data['message'] ?? null, $attach, $request->user()));
+            Mail::to($recipients->all())->send(new AgentDocumentsMail($space, $documents, $link, $expires, $data['subject'], $data['message'] ?? null, $attach, $request->user(), $fromAddress, $fromName));
         } catch (Throwable $e) {
             report($e);
 
             return back()->withInput()->with('warning', 'L\'e-mail n\'a pas pu être envoyé : '.$e->getMessage());
         }
         AuditLog::record('documents.envoi_mail', $space, [
-            'destinataires' => $recipients->implode(', '), 'documents' => $documents->count(), 'pieces_jointes' => $attach,
+            'destinataires' => $recipients->implode(', '), 'documents' => $documents->count(), 'pieces_jointes' => $attach, 'expediteur' => $fromAddress,
         ] + array_filter(Arr::except($filters, ['incomplets'])));
 
         $message = $documents->count().' document(s) envoyé(s) à '.$recipients->implode(', ').($attach ? ' (en pièces jointes et par lien).' : ' (lien de téléchargement valable '.self::LINK_DAYS.' jours).');
