@@ -1,7 +1,9 @@
 {{-- Ligne de correction d'une question de la query : $field (correctionField ou une de ses « related »), $i (index),
-     $path (membre), $suggested (valeur lue sur la photo, ligne principale seulement), $paired (choix « quelle valeur est fausse »). --}}
+     $path (membre), $suggested (valeur lue sur la photo, ligne principale seulement), $paired (choix « quelle valeur est fausse »),
+     $prior (correction de la réponse reprise par le binôme : pré-remplie). --}}
 @php
-    $value = $suggested ?? $field['current'];
+    $prior ??= null;
+    $value = $prior ? $prior->new_value : ($suggested ?? $field['current']);
     if ($field['type'] === 'date' && $value !== null) {
         $value = substr($value, 0, 10);
     }
@@ -43,6 +45,6 @@
     @else
         <input id="c{{ $i }}-value" name="corrections[{{ $i }}][new_value]" class="form-control form-control-sm mb-2" value="{{ $value }}" @if ($field['type'] === 'date') type="date" @endif>
     @endif
-    @if ($suggested !== null)<div class="form-text mt-n1 mb-2">Valeur lue sur la photo.</div>@endif
+    @if ($prior)<div class="form-text mt-n1 mb-2">Valeur de votre réponse précédente.</div>@elseif ($suggested !== null)<div class="form-text mt-n1 mb-2">Valeur lue sur la photo.</div>@endif
     @include('queries._correction-reason', ['i' => $i])
 </div>

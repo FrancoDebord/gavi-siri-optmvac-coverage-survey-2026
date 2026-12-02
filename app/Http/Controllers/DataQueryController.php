@@ -15,6 +15,7 @@ use App\Models\DataCorrection;
 use App\Models\DataQuery;
 use App\Models\QualityRule;
 use App\Models\QualityRun;
+use App\Models\QueryEvent;
 use App\Models\SupervisionObservation;
 use App\Models\Team;
 use App\Models\User;
@@ -218,6 +219,11 @@ class DataQueryController extends Controller
         $focus = QueryFocus::for($query);
         $geo = $this->geoField($query);
         $agent = $user->can('respond', $query) ? $this->agentField($query) : null;
+        $correctionField = $user->can('respond', $query) && ! $geo && ! $agent ? $this->correctionField($query, $focus['suggested_value']) : null;
+        $previous = $user->can('respond', $query) ? $this->previousResponse($query) : null;
+        if ($previous) {
+            [$previous, $geo, $agent] = $this->prefill($previous, $correctionField, $geo, $agent);
+        }
 
         return view('queries.show', [
             'query' => $query,
@@ -225,7 +231,8 @@ class DataQueryController extends Controller
             'corrections' => DataCorrection::where('data_query_id', $query->id)->with(['proposer:id,name', 'decider:id,name'])->latest('id')->get(),
             'pendingCorrections' => $query->household_id ? DataCorrection::where('household_id', $query->household_id)->where('status', DataCorrection::STATUS_PROPOSED)
                 ->where('variable', '!=', DataCorrection::EXCLUSION)->count() : 0,
-            'correctionField' => $user->can('respond', $query) && ! $geo && ! $agent ? $this->correctionField($query, $focus['suggested_value']) : null,
+            'correctionField' => $correctionField,
+            'previous' => $previous,
             'geoField' => $user->can('respond', $query) ? $geo : null,
             'agentField' => $agent,
             'reasons' => DataCorrection::REASONS,
@@ -238,6 +245,103 @@ class DataQueryController extends Controller
             'photos' => $photos->forQuery($query),
             'related' => DataQuery::where('household_id', $query->household_id)->whereKeyNot($query->id)->latest('id')->limit(20)->get(),
         ]);
+    }
+
+    /**
+     * Réponse reprise par le binôme pour être modifiée (dernière action sur la query) : statut, justification,
+     * explication et corrections retirées, pour pré-remplir la nouvelle réponse. Null sinon.
+     *
+     * @return array{status: string, comment: string, explanation: ?string, pair: ?string, corrections: Collection<string, DataCorrection>}|null
+     */
+    private function previousResponse(DataQuery $query): ?array
+    {
+        if (! in_array($query->status, DataQuery::UNRESOLVED, true)) {
+            return null;
+        }
+        $withdrawal = QueryEvent::where('data_query_id', $query->id)->where('type', 'status')->latest('id')->first();
+        if (! $withdrawal || ! in_array($withdrawal->from_status, DataQuery::RESPONSES, true) || ! str_starts_with((string) $withdrawal->comment, QueryWorkflow::WITHDRAWN_EVENT)) {
+            return null;
+        }
+        $response = QueryEvent::where('data_query_id', $query->id)->where('type', 'status')->where('to_status', $withdrawal->from_status)
+            ->where('id', '<', $withdrawal->id)->latest('id')->first();
+        // Corrections de cette réponse : proposées juste avant son enregistrement (les plus récentes l'emportent).
+        $corrections = $response ? DataCorrection::where('data_query_id', $query->id)->where('status', DataCorrection::STATUS_REJECTED)
+            ->where('decision_comment', DataCorrection::WITHDRAWN_NOTE)->where('proposed_at', '>=', $response->created_at->copy()->subSeconds(5))
+            ->orderBy('id')->get()->keyBy(fn (DataCorrection $c) => $c->variable.'@'.$c->instance_path) : collect();
+        $status = $withdrawal->from_status;
+        // Correction venue du rechargement des données (aucune valeur saisie) : rien à reprendre.
+        if ($status === DataQuery::STATUS_CORRECTED && $corrections->isEmpty()) {
+            return null;
+        }
+        $comment = trim((string) $response?->comment);
+        [$pair, $explanation] = [null, null];
+        // « Aucune valeur fausse » : réponse saisie comme correction, enregistrée comme valeur confirmée.
+        $noError = self::NO_ERROR[$query->rule_code]['comment'] ?? null;
+        if ($status === DataQuery::STATUS_JUSTIFIED && $noError && str_starts_with($comment, $noError)) {
+            [$status, $pair, $comment] = [DataQuery::STATUS_CORRECTED, 'none', substr($comment, strlen($noError))];
+        }
+        // Observation de paradonnées : explication choisie, puis précisions.
+        if ($status === DataQuery::STATUS_JUSTIFIED && $query->isParadataObservation() && str_starts_with($comment, 'Explication : ')) {
+            $comment = substr($comment, strlen('Explication : '));
+            $explanation = SupervisionObservation::OTHER;
+            foreach (array_keys(SupervisionObservation::explanationsFor($query->rule_code)) as $choice) {
+                if ($choice !== SupervisionObservation::OTHER && str_starts_with($comment, $choice.'.')) {
+                    [$explanation, $comment] = [$choice, substr($comment, strlen($choice) + 1)];
+                    break;
+                }
+            }
+        }
+
+        return ['status' => $status, 'comment' => trim($comment), 'explanation' => $explanation, 'pair' => $pair, 'corrections' => $corrections];
+    }
+
+    /**
+     * Pré-remplissage avec la réponse reprise : valeurs cochées (localisation, agent), choix « quelle valeur est
+     * fausse », exclusion, et lignes libres pour les autres questions corrigées.
+     *
+     * @return array{0: array, 1: ?array, 2: ?array}
+     */
+    private function prefill(array $previous, ?array $field, ?array $geo, ?array $agent): array
+    {
+        $corrections = $previous['corrections'];
+        $used = [DataCorrection::EXCLUSION.'@'];
+        if ($field) {
+            $rows = $field['pair'] ?: [$field];
+            foreach ($rows as $row) {
+                $used[] = $row['variable'].'@'.($row['path'] ?? $field['path']);
+            }
+            if ($field['pair'] && $previous['pair'] === null) {
+                $hit = array_keys(array_filter($field['pair'], fn (array $row) => $corrections->has($row['variable'].'@'.($row['path'] ?? $field['path']))));
+                $previous['pair'] = count($hit) > 1 ? 'all' : (isset($hit[0]) ? (string) $hit[0] : null);
+            }
+        }
+        if ($geo) {
+            $geoKeys = [];
+            foreach (['arr_var' => 'arr_selected', 'village_var' => 'village_selected', 'code_var' => 'code_proposed'] as $var => $key) {
+                if (! $geo[$var]) {
+                    continue;
+                }
+                $geoKeys[] = $geo[$var].'@';
+                if ($c = $corrections->get($geo[$var].'@')) {
+                    $geo[$key] = (string) $c->new_value;
+                }
+            }
+            $used = [...$used, ...$geoKeys];
+            // Motif commun aux lignes de localisation : celui de la première corrigée.
+            $previous['geo'] = $corrections->only($geoKeys)->first();
+        }
+        if ($agent) {
+            $agent['selected'] = $corrections->get($agent['variable'].'@')?->new_value;
+            $previous['agent'] = $corrections->get($agent['variable'].'@');
+            $used[] = $agent['variable'].'@';
+        }
+        $previous['exclusion'] = $corrections->get(DataCorrection::EXCLUSION.'@');
+        $previous['free'] = $corrections->except($used)->values()->map(fn (DataCorrection $c) => [
+            'path' => (string) $c->instance_path, 'variable' => $c->variable, 'new_value' => $c->new_value,
+            'reason' => $c->reason, 'source_reference' => $c->source_reference, 'comment' => $c->comment,
+        ])->all();
+
+        return [$previous, $geo, $agent];
     }
 
     /** Règles portant sur la localisation (village, arrondissement, grappe) : correction par listes à cocher. */
@@ -733,7 +837,7 @@ class DataQueryController extends Controller
     {
         abort_unless($request->user()->can('validate queries'), 403);
         $data = $request->validate([
-            'ids' => ['required', 'array', 'min:1', 'max:'.\App\Http\Controllers\DataQueryController::BULK_MAX], 'ids.*' => ['integer'],
+            'ids' => ['required', 'array', 'min:1', 'max:'.DataQueryController::BULK_MAX], 'ids.*' => ['integer'],
             'reviewer_id' => ['nullable', 'integer', 'exists:users,id'], 'comment' => ['nullable', 'string', 'max:2000'],
         ]);
         $reviewer = isset($data['reviewer_id']) ? User::find($data['reviewer_id']) : null;

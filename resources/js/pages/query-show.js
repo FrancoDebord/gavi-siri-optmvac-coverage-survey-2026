@@ -187,7 +187,7 @@ export default function queryShowPage() {
             slot.replaceChildren(input);
         }
     };
-    corrections?.querySelector('[data-add-correction]')?.addEventListener('click', () => {
+    const addRow = () => {
         const index = Number(corrections.dataset.nextIndex);
         corrections.dataset.nextIndex = index + 1;
         const html = document.getElementById('correction-template').innerHTML.replaceAll('__i__', index);
@@ -197,6 +197,35 @@ export default function queryShowPage() {
         fillVariables(row);
         row.querySelector('[data-member]').addEventListener('change', () => fillVariables(row));
         row.querySelector('[data-variable]').addEventListener('change', () => fillValue(row));
+        return row;
+    };
+    corrections?.querySelector('[data-add-correction]')?.addEventListener('click', () => addRow());
+
+    // Réponse reprise par le binôme : les autres questions qu'il avait corrigées reviennent en lignes pré-remplies.
+    const previous = JSON.parse(document.getElementById('previous-corrections')?.textContent || '[]');
+    if (corrections) previous.forEach((c) => {
+        const row = addRow();
+        const index = row.dataset.index;
+        row.querySelector('[data-member]').value = c.path ?? '';
+        fillVariables(row);
+        row.querySelector('[data-variable]').value = c.variable;
+        fillValue(row);
+        const slot = row.querySelector('[data-value-slot]');
+        const boxes = slot.querySelectorAll('input[type="checkbox"]');
+        if (boxes.length) {
+            const values = String(c.new_value ?? '').split(/\s+/).filter(Boolean);
+            boxes.forEach((box) => { box.checked = values.includes(box.value); });
+        } else {
+            const field = slot.querySelector('input, select');
+            if (field) field.value = field.type === 'date' ? String(c.new_value ?? '').slice(0, 10) : (c.new_value ?? '');
+        }
+        const set = (name, value) => {
+            const field = row.querySelector(`[name="corrections[${index}][${name}]"]`);
+            if (field) field.value = value ?? '';
+        };
+        set('reason', c.reason);
+        set('source_reference', c.source_reference);
+        set('comment', c.comment);
     });
 
     // Arrondissement / village à cocher : villages de l'arrondissement coché, recherche par nom.

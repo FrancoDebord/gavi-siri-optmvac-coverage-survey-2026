@@ -156,6 +156,30 @@ class TwoStepValidationTest extends TestCase
         $this->actingAs($stranger)->post(route('queries.withdraw', $this->query))->assertForbidden();
     }
 
+    public function test_taken_back_response_prefills_the_new_one(): void
+    {
+        $path = $this->query->instance_path;
+        $this->move($this->team, DataQuery::STATUS_CORRECTED, ['comment' => 'Carnet relu', 'corrections' => [
+            ['variable' => 'Penta1date', 'instance_path' => $path, 'new_value' => '2025-01-25', 'reason' => 'carnet', 'source_reference' => 'photo carnet'],
+            ['variable' => 'child_dob', 'instance_path' => $path, 'new_value' => '2025-01-09', 'reason' => 'acte'],
+        ]])->assertSessionHasNoErrors();
+        $this->actingAs($this->team)->post(route('queries.withdraw', $this->query))->assertSessionHasNoErrors();
+
+        $page = $this->actingAs($this->team)->get(route('queries.show', $this->query))->assertOk()
+            ->assertSee('Votre réponse précédente est pré-remplie')
+            ->assertSee('value="2025-01-25"', false)
+            ->assertSee('value="photo carnet"', false)
+            ->assertSee('Valeur de votre réponse précédente');
+        $this->assertMatchesRegularExpression('/<option value="corrigee"[^>]*selected/', $page->getContent());
+        // Question corrigée hors des champs de la query : ligne libre pré-remplie (script).
+        $this->assertStringContainsString('"new_value":"2025-01-09"', $page->getContent());
+
+        // Une fois la nouvelle réponse envoyée, plus de pré-remplissage.
+        $this->respond();
+        $this->move($this->admin, DataQuery::STATUS_OPEN, ['comment' => 'Rejet'])->assertSessionHasNoErrors();
+        $this->actingAs($this->team)->get(route('queries.show', $this->query))->assertOk()->assertDontSee('Votre réponse précédente est pré-remplie');
+    }
+
     public function test_menu_counters_lead_to_each_step(): void
     {
         $this->respond();

@@ -306,10 +306,13 @@
                         @if ($options->isNotEmpty())
                             <form id="query-status-form" method="POST" action="{{ route('queries.status', $query) }}" class="mb-3" data-confirm-when="status:irresoluble" data-confirm-variant="warning" data-confirm-title="Query irrésoluble" data-confirm="Déclarer la query {{ $query->code }} irrésoluble ? Elle sera fermée sans correction de la donnée.">
                                 @csrf
+                                @if ($previous)
+                                    <div class="alert alert-warning py-2 small"><i class="bi bi-arrow-counterclockwise me-1"></i>Votre réponse précédente est pré-remplie : corrigez ce qui est faux, puis renvoyez-la au superviseur.</div>
+                                @endif
                                 <label class="form-label" for="status">Action</label>
                                 <select id="status" name="status" class="form-select mb-1" required>
                                     @foreach ($options as $status => $label)
-                                        <option value="{{ $status }}" data-help="{{ $paradata && $status === \App\Models\DataQuery::STATUS_JUSTIFIED ? "Choisissez l'explication, ajoutez les précisions utiles : la réponse part au superviseur." : \App\Services\Quality\QueryWorkflow::help($status) }}" data-signature="{{ $needsSignature && in_array($status, [\App\Models\DataQuery::STATUS_VALIDATED, \App\Models\DataQuery::STATUS_UNRESOLVABLE], true) ? '1' : '0' }}" @selected(old('status') === $status)>{{ $label }}</option>
+                                        <option value="{{ $status }}" data-help="{{ $paradata && $status === \App\Models\DataQuery::STATUS_JUSTIFIED ? "Choisissez l'explication, ajoutez les précisions utiles : la réponse part au superviseur." : \App\Services\Quality\QueryWorkflow::help($status) }}" data-signature="{{ $needsSignature && in_array($status, [\App\Models\DataQuery::STATUS_VALIDATED, \App\Models\DataQuery::STATUS_UNRESOLVABLE], true) ? '1' : '0' }}" @selected(old('status', $previous['status'] ?? null) === $status)>{{ $label }}</option>
                                     @endforeach
                                 </select>
                                 <div id="status-help" class="form-text mb-2"></div>
@@ -359,7 +362,7 @@
                                                         Format : ZONE-VIL-NN[-Sx]-MMM, ex. TCH-KAP-01-S1-124.
                                                     </div>
                                                 @endif
-                                                @include('queries._correction-reason', ['i' => 60])
+                                                @include('queries._correction-reason', ['i' => 60, 'prior' => $previous['geo'] ?? null])
                                             </div>
                                         @endif
                                         @if ($agentField)
@@ -377,7 +380,7 @@
                                                             </div>
                                                             @foreach ($team['agents'] as $agent)
                                                                 <div class="form-check ms-2">
-                                                                    <input class="form-check-input" type="radio" name="corrections[62][new_value]" id="agent-{{ $agent['code'] }}" value="{{ $agent['code'] }}" @checked($agent['code'] === $agentField['current'])>
+                                                                    <input class="form-check-input" type="radio" name="corrections[62][new_value]" id="agent-{{ $agent['code'] }}" value="{{ $agent['code'] }}" @checked($agent['code'] === ($agentField['selected'] ?? $agentField['current']))>
                                                                     <label class="form-check-label" for="agent-{{ $agent['code'] }}">
                                                                         <code>{{ $agent['code'] }}</code> – {{ $agent['label'] }}
                                                                         @if ($agent['code'] === $agentField['current'])<span class="badge text-bg-light border">saisi</span>@endif
@@ -387,7 +390,7 @@
                                                         </div>
                                                     @endforeach
                                                 </div>
-                                                @include('queries._correction-reason', ['i' => 62])
+                                                @include('queries._correction-reason', ['i' => 62, 'prior' => $previous['agent'] ?? null])
                                             </div>
                                         @endif
                                         @if ($correctionField && $correctionField['pair'])
@@ -398,13 +401,13 @@
                                                 <div class="small text-muted mb-1">{{ $noError['hint'] ?? $pairText['hint'] ?? 'Vérifiez sur le carnet laquelle est fausse.' }}</div>
                                                 @foreach ($correctionField['pair'] as $k => $f)
                                                     <div class="form-check">
-                                                        <input class="form-check-input" type="radio" name="pair_choice" id="pair-{{ $k }}" value="{{ $k }}" required>
+                                                        <input class="form-check-input" type="radio" name="pair_choice" id="pair-{{ $k }}" value="{{ $k }}" required @checked(($previous['pair'] ?? null) === (string) $k)>
                                                         <label class="form-check-label" for="pair-{{ $k }}">@if (isset($noError['legend']))Oui : corriger @endif<strong>{{ $f['short_label'] ?? $f['label'] }}</strong> ({{ $f['display'] }})</label>
                                                     </div>
                                                 @endforeach
                                                 @if (count($correctionField['pair']) > 1)
                                                     <div class="form-check">
-                                                        <input class="form-check-input" type="radio" name="pair_choice" id="pair-all" value="all" required>
+                                                        <input class="form-check-input" type="radio" name="pair_choice" id="pair-all" value="all" required @checked(($previous['pair'] ?? null) === 'all')>
                                                         <label class="form-check-label" for="pair-all">{{ $pairText['all'] ?? (count($correctionField['pair']) > 2 ? 'Plusieurs' : 'Les deux') }}</label>
                                                     </div>
                                                 @endif
@@ -413,7 +416,7 @@
                                                          (MAJ_18 : fermée comme irrésoluble à la validation finale, ou tout de suite par le data manager). --}}
                                                     @php($closesNow = ($noError['closes_as'] ?? null) && \App\Services\Quality\QueryWorkflow::allowed($user, $query, $noError['closes_as']))
                                                     <div class="form-check">
-                                                        <input class="form-check-input" type="radio" name="pair_choice" id="pair-none" value="none" required
+                                                        <input class="form-check-input" type="radio" name="pair_choice" id="pair-none" value="none" required @checked(($previous['pair'] ?? null) === 'none')
                                                                @if ($closesNow && $needsSignature) data-signature="1" @endif>
                                                         <label class="form-check-label" for="pair-none">{{ $noError['label'] }}</label>
                                                         @if ($noError['closes_as'] ?? null)
@@ -423,22 +426,22 @@
                                                 @endif
                                             </fieldset>
                                             @foreach ($correctionField['pair'] as $k => $f)
-                                                @include('queries._correction-field', ['field' => $f, 'i' => $k, 'path' => $f['path'] ?? $correctionField['path'], 'suggested' => $k === 0 ? $correctionField['suggested'] : null, 'paired' => true])
+                                                @include('queries._correction-field', ['field' => $f, 'i' => $k, 'path' => $f['path'] ?? $correctionField['path'], 'suggested' => $k === 0 ? $correctionField['suggested'] : null, 'paired' => true, 'prior' => ($previous['corrections'] ?? collect())->get($f['variable'].'@'.($f['path'] ?? $correctionField['path']))])
                                             @endforeach
                                         @elseif ($correctionField)
-                                            @include('queries._correction-field', ['field' => $correctionField, 'i' => 0, 'path' => $correctionField['path'], 'suggested' => $correctionField['suggested'], 'paired' => false])
+                                            @include('queries._correction-field', ['field' => $correctionField, 'i' => 0, 'path' => $correctionField['path'], 'suggested' => $correctionField['suggested'], 'paired' => false, 'prior' => ($previous['corrections'] ?? collect())->get($correctionField['variable'].'@'.$correctionField['path'])])
                                         @endif
                                     </div>
                                     @if (in_array($query->rule_code, ['DUP_HOUSEHOLD', 'DUP_SUBMISSION'], true) && $query->household && ! $query->household->excluded_at)
                                         <div class="border border-danger-subtle rounded p-2 mb-2" data-correction-row>
                                             <div class="form-check mb-1">
-                                                <input class="form-check-input" type="checkbox" id="exclude-toggle" data-exclude-toggle>
+                                                <input class="form-check-input" type="checkbox" id="exclude-toggle" data-exclude-toggle @checked($previous['exclusion'] ?? null)>
                                                 <label class="form-check-label small fw-semibold" for="exclude-toggle">Exclure cette soumission ({{ $query->household_code }}) de la base nettoyée : doublon</label>
                                             </div>
                                             <div data-exclude-fields class="d-none">
                                                 <input type="hidden" name="corrections[99][variable]" value="{{ \App\Models\DataCorrection::EXCLUSION }}" disabled>
                                                 <input type="hidden" name="corrections[99][new_value]" value="1" disabled>
-                                                @include('queries._correction-reason', ['i' => 99])
+                                                @include('queries._correction-reason', ['i' => 99, 'prior' => $previous['exclusion'] ?? null])
                                                 <div class="form-text">Indiquez la soumission conservée. L'exclue reste dans la base brute.</div>
                                             </div>
                                         </div>
@@ -465,12 +468,13 @@
                                             <div class="small mb-1 d-none" data-current-value></div>
                                             <label class="form-label small mb-0">Nouvelle valeur</label>
                                             <div data-value-slot><input name="corrections[__i__][new_value]" class="form-control form-control-sm mb-2"></div>
-                                            @include('queries._correction-reason', ['i' => '__i__'])
+                                            @include('queries._correction-reason', ['i' => '__i__', 'prior' => null])
                                             <button type="button" class="btn btn-sm btn-link text-danger p-0" data-remove-correction>Retirer</button>
                                         </div>
                                     </template>
                                     <script type="application/json" id="variable-options">@json($variableOptions)</script>
                                     <script type="application/json" id="member-values">@json((object) $memberValues)</script>
+                                    <script type="application/json" id="previous-corrections">@json($previous['free'] ?? [])</script>
                                 </div>
                                 @if ($paradata && $options->has(\App\Models\DataQuery::STATUS_JUSTIFIED))
                                     {{-- Zone de résolution des agents : explications usuelles de l'observation, puis précisions. --}}
@@ -478,14 +482,14 @@
                                         <legend class="float-none w-auto small fw-semibold px-1 mb-1">Que s'est-il passé ?</legend>
                                         @foreach (\App\Models\SupervisionObservation::explanationsFor($query->rule_code) as $value => $text)
                                             <div class="form-check">
-                                                <input class="form-check-input" type="radio" name="explanation" id="explanation-{{ $loop->index }}" value="{{ $value }}" @checked(old('explanation') === $value) disabled>
+                                                <input class="form-check-input" type="radio" name="explanation" id="explanation-{{ $loop->index }}" value="{{ $value }}" @checked(old('explanation', $previous['explanation'] ?? null) === $value) disabled>
                                                 <label class="form-check-label small" for="explanation-{{ $loop->index }}">{{ $text }}</label>
                                             </div>
                                         @endforeach
                                     </fieldset>
                                 @endif
                                 <label class="form-label" for="comment">{{ $paradata ? 'Précisions (obligatoires pour « Autre explication ») / motif' : 'Justification / motif' }}</label>
-                                <textarea id="comment" name="comment" rows="3" class="form-control mb-2" maxlength="2000">{{ old('comment') }}</textarea>
+                                <textarea id="comment" name="comment" rows="3" class="form-control mb-2" maxlength="2000">{{ old('comment', $previous['comment'] ?? '') }}</textarea>
                                 @if ($needsSignature)
                                     <div id="signature-field" class="mb-2 d-none">
                                         <label class="form-label" for="password"><i class="bi bi-pen me-1"></i>Signature électronique : votre mot de passe</label>

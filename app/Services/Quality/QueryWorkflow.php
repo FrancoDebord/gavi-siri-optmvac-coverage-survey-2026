@@ -229,6 +229,9 @@ class QueryWorkflow
         return $query;
     }
 
+    /** Début du commentaire de l'événement de reprise (reconnu pour pré-remplir la nouvelle réponse). */
+    public const WITHDRAWN_EVENT = 'Réponse reprise par le binôme pour être modifiée.';
+
     /**
      * Le binôme peut-il reprendre sa réponse pour la modifier ? Tant qu'elle attend la vérification du superviseur :
      * une fois validée (superviseur, validation finale, application immédiate), elle n'est plus modifiable.
@@ -272,7 +275,7 @@ class QueryWorkflow
                 'type' => 'status',
                 'from_status' => $from,
                 'to_status' => $query->status,
-                'comment' => trim('Réponse reprise par le binôme pour être modifiée. '.trim((string) $comment)),
+                'comment' => trim(self::WITHDRAWN_EVENT.' '.trim((string) $comment)),
             ]);
         });
         DashboardCache::bump();
