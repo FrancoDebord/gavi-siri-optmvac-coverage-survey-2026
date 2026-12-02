@@ -50,6 +50,8 @@ final class BeninRuleSet
 
     public const MAJ_41_SUGGESTION = 'Revoir avec le caregiver et relire la carte CPS : corriger la déclaration (q. 173.5), les cycles cochés sur la carte, ou les deux. Si les deux sont justes telles que saisies (CPS oubliée par le caregiver), confirmer sans correction.';
 
+    public const CRI_12_SUGGESTION = 'Vérifier la date de naissance sur le carnet, l\'acte de naissance ou un autre document : la corriger si elle est fausse. L\'âge déclaré par la mère n\'est pas corrigé ; si la date est juste, confirmer sans correction.';
+
     public const MAJ_32_SUGGESTION = 'Vérifier la date de naissance ({attendu}) sur le carnet ou avec le caregiver : la corriger si elle est fausse. La dose déclarée au rappel est conservée.';
 
     public const MAJ_34_SUGGESTION = 'Relire le carnet : s\'il porte le cachet « Enfant complètement vacciné », l\'enfant a reçu toutes les doses (laisser « Oui » et justifier). Sinon corriger la réponse de revue ou la carte (le rappel du caregiver est conservé).';
@@ -89,7 +91,7 @@ final class BeninRuleSet
                 'Âge de l\'enfant manquant : éligibilité impossible à établir.', 'Saisir la date de naissance ou l\'âge.'),
             'CRI_12' => self::expr('Éligibilité contradictoire', 'critique', 'child', 'calc_dob_months,child_age_reported,c_low,c_high',
                 'string-length(coalesce(${calc_dob_months}, ${calc_reported_months})) > 0 and string-length(${child_age_reported}) > 0 and ((coalesce(${calc_dob_months}, ${calc_reported_months}) < ${c_low}) != (${child_age_reported} < ${c_low}) or (coalesce(${calc_dob_months}, ${calc_reported_months}) > ${c_high}) != (${child_age_reported} > ${c_high}))',
-                'Date de naissance et âge déclaré ne donnent pas la même éligibilité.', 'Vérifier la date de naissance et l\'âge, puis corriger.'),
+                'Date de naissance et âge déclaré ne donnent pas la même éligibilité.', self::CRI_12_SUGGESTION),
             'CRI_13' => self::expr('Enfant éligible sans section vaccination', 'critique', 'child', 'age_months_est,child_sleep_last_night,receive_vaccine',
                 self::ELIGIBLE.' and ${child_sleep_last_night} = 1 and string-length(${receive_vaccine}) = 0',
                 'Enfant éligible non interrogé sur la vaccination.', 'Compléter la section vaccination.'),

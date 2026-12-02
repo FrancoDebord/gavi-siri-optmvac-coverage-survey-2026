@@ -6,6 +6,7 @@ use App\Models\DataQuery;
 use App\Services\Cleaning\SubmissionPaths;
 use App\Services\Dictionary\Dictionary;
 use App\Services\Dictionary\VariableMap as Map;
+use App\Services\Export\DatasetExporter;
 use App\Services\Import\NormalizedSubmission;
 use App\Services\Import\SubmissionProcessor;
 use App\Services\Quality\Rules\Business\DoseSeriesOrderRule;
@@ -15,7 +16,6 @@ use App\Services\Quality\Rules\Business\RecallDoseSeriesOrderRule;
 use App\Services\Quality\Rules\Business\RosterYoungCaregiverRule;
 use App\Services\Quality\Rules\Business\SmcCycleOrderRule;
 use App\Services\Quality\Rules\Business\SmcDeclarationRule;
-use App\Services\Export\DatasetExporter;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
 
@@ -53,6 +53,8 @@ final class RelatedFields
             // VAP 4 trop proche de VAP 3 : l'une ou l'autre date peut être fausse.
             'MAJ_29' => ['mal3date', 'mal4date'],
             'ELIG_AGE_DOB' => [Map::var('age_annees'), self::dobVariable($query, $clean)],
+            // Éligibilité contradictoire : seule la date de naissance est corrigée, l'âge déclaré par la mère est conservé.
+            'CRI_12' => [self::dobVariable($query, $clean)],
             // Dose reçue sans la précédente : la dose précédente (et les autres doses en cause s'il y en a plusieurs).
             'MAJ_26' => array_merge(...array_map(fn (array $gap) => [$gap['previous'], $gap['dose']],
                 DoseSeriesOrderRule::gaps(fn ($v) => self::value($clean, $v, $query->instance_path)))),

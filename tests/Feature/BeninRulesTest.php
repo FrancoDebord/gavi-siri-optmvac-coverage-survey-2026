@@ -580,4 +580,41 @@ class BeninRulesTest extends TestCase
             ->assertSee('0 – Non')
             ->assertSee('value="mal1"', false)->assertSee('value="mal3"', false)->assertDontSee('value="rtss3_rec"', false);
     }
+
+    public function test_contradictory_eligibility_corrects_only_the_date_of_birth_never_the_declared_age(): void
+    {
+        // Date de naissance documentée : 21 mois (éligible) ; âge déclaré par la mère : 3 ans 4 mois (trop âgé).
+        $this->household('TCH-SEB-01-070', [['child_dob_documented' => '1', 'child_years' => '3', 'child_months' => '4',
+            'calc_dob_months' => '21', 'child_age_reported' => '40', 'age_months_est' => '21']]);
+        $query = DataQuery::where('rule_code', 'CRI_12')->firstOrFail();
+        $this->assertSame(BeninRuleSet::CRI_12_SUGGESTION, $query->suggestion);
+        $manager = $this->manager();
+
+        // Seule la date de naissance est proposée, avec « date juste » ; l'âge déclaré n'est pas proposé, même en ligne libre.
+        $page = $this->withoutVite()->actingAs($manager)->get(route('queries.show', $query))->assertOk()
+            ->assertSee('La date de naissance est-elle fausse ?')
+            ->assertSee('name="corrections[0][variable]" value="child_dob"', false)
+            ->assertDontSee('name="corrections[1][variable]"', false)
+            ->assertSee('name="pair_choice" id="pair-none" value="none"', false)
+            ->getContent();
+        preg_match('#<script type="application/json" id="variable-options">(.*?)</script>#s', $page, $m);
+        $options = array_column(json_decode($m[1], true), 'name');
+        $this->assertNotContains('child_years', $options);
+        $this->assertNotContains('child_months', $options);
+        $this->assertContains('child_dob', $options);
+
+        // Correction de l'âge déclaré refusée.
+        $this->actingAs($manager)->post(route('queries.status', $query), ['status' => DataQuery::STATUS_CORRECTED, 'corrections' => [
+            ['variable' => 'child_years', 'instance_path' => $query->instance_path, 'new_value' => '1', 'reason' => 'appel'],
+        ]])->assertSessionHasErrors('status');
+        $this->assertSame(0, DataCorrection::where('data_query_id', $query->id)->count());
+
+        // Date juste : valeur confirmée, rien n'est corrigé.
+        $this->actingAs($manager)->post(route('queries.status', $query), ['status' => DataQuery::STATUS_CORRECTED, 'pair_choice' => 'none', 'corrections' => [
+            ['variable' => 'child_dob', 'instance_path' => $query->instance_path, 'new_value' => '2025-01-10', 'optional' => '1', 'group' => 'paire'],
+        ]])->assertSessionHasNoErrors();
+        $this->assertSame(DataQuery::STATUS_JUSTIFIED, $query->fresh()->status);
+        $this->assertSame(0, DataCorrection::where('data_query_id', $query->id)->count());
+        $this->assertTrue(QueryEvent::where('data_query_id', $query->id)->where('comment', 'like', 'Date de naissance vérifiée et confirmée%')->exists());
+    }
 }

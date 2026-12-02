@@ -238,7 +238,7 @@ class DataQueryController extends Controller
             'reasons' => DataCorrection::REASONS,
             'members' => $user->can('respond', $query) ? $this->members($query) : [],
             'memberValues' => $user->can('respond', $query) ? $this->memberValues($query) : [],
-            'variableOptions' => $user->can('respond', $query) ? $this->variableOptions() : [],
+            'variableOptions' => $user->can('respond', $query) ? $this->variableOptions($query) : [],
             'assignees' => request()->user()->can('assign', $query) ? self::assignableUsers() : collect(),
             'reviewers' => request()->user()->can('assignReview', $query) ? self::reviewerUsers() : collect(),
             'doubleValidation' => AppSetting::requiresDoubleValidation($query->severity),
@@ -486,12 +486,14 @@ class DataQueryController extends Controller
      *
      * @return list<array{name: string, label: string, repeat: string, type: string, choices: array}>
      */
-    private function variableOptions(): array
+    private function variableOptions(DataQuery $query): array
     {
         $dictionary = Dictionary::current();
+        // Âge déclaré par la mère conservé pour certaines règles (CRI_12).
+        $kept = in_array($query->rule_code, self::DECLARED_AGE_KEPT, true) ? self::declaredAgeVariables() : [];
 
         // Rappel du caregiver : jamais corrigé dans les queries (sa déclaration est conservée).
-        return collect($dictionary->variables())->filter(fn ($v, $name) => $dictionary->isInput($v) && ! CaregiverRecall::is((string) $name))->sortBy('position')
+        return collect($dictionary->variables())->filter(fn ($v, $name) => $dictionary->isInput($v) && ! CaregiverRecall::is((string) $name) && ! in_array((string) $name, $kept, true))->sortBy('position')
             ->map(function ($v, $name) use ($dictionary) {
                 $choices = $v['list_name'] ? ($dictionary->choices($v['list_name']) ?? []) : [];
 
@@ -681,6 +683,13 @@ class DataQueryController extends Controller
     ];
 
     public const NO_ERROR = [
+        // Date de naissance juste : l'âge déclaré par la mère est conservé tel quel, rien n'est corrigé.
+        'CRI_12' => [
+            'legend' => 'La date de naissance est-elle fausse ?',
+            'hint' => 'Vérifiez la date de naissance sur le carnet, l\'acte de naissance ou un autre document. L\'âge déclaré par la mère n\'est pas corrigé.',
+            'label' => 'Non : la date de naissance est juste (l\'âge déclaré par la mère est conservé tel quel)',
+            'comment' => 'Date de naissance vérifiée et confirmée : l\'âge déclaré par la mère est conservé tel quel.',
+        ],
         'MAJ_41' => [
             'label' => 'Aucune : la déclaration et la carte sont justes telles que saisies (le caregiver a oublié ou ignorait la CPS)',
             'comment' => 'Déclaration et carte CPS vérifiées et confirmées telles que saisies : le caregiver a oublié ou ignorait la CPS reçue.',
@@ -707,6 +716,15 @@ class DataQueryController extends Controller
             'closes_as' => DataQuery::STATUS_UNRESOLVABLE,
         ],
     ];
+
+    /** Règles où l'âge déclaré par la mère n'est jamais corrigé : seule la date de naissance peut l'être. */
+    public const DECLARED_AGE_KEPT = ['CRI_12'];
+
+    /** Questions de l'âge déclaré par la mère (années, mois). */
+    public static function declaredAgeVariables(): array
+    {
+        return array_values(array_filter([Map::var('age_annees'), Map::var('age_mois')]));
+    }
 
     /**
      * Justification d'une observation de paradonnées : explication choisie dans la liste de la règle, complétée par
@@ -745,6 +763,10 @@ class DataQueryController extends Controller
                 }
             }
             unset($row);
+            if (in_array($query->rule_code, self::DECLARED_AGE_KEPT, true)
+                && collect($corrections)->contains(fn ($row) => in_array($row['variable'] ?? null, self::declaredAgeVariables(), true))) {
+                throw new InvalidArgumentException("L'âge déclaré par la mère n'est pas corrigé pour cette query : corrigez la date de naissance si elle est fausse, sinon confirmez-la.");
+            }
             $status = $request->validated('status');
             $comment = $request->validated('comment');
             // Aucune valeur fausse (ex. erreur sur la carte CPS elle-même, ménage réellement sans adulte) : valeurs

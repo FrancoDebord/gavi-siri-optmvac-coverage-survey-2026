@@ -82,7 +82,7 @@ Règles du document « Règles de qualité des données – Bénin (cov26c4v2) �
 | `CRI_08` | Données saisies malgré le refus du caregiver | Critique | Query | Oui | Vider ses données, ou corriger le consentement. |
 | `CRI_10` | Date de naissance dans le futur | Critique | Query | Oui | Vérifier le document et corriger la date. |
 | `CRI_11` | Âge de l'enfant impossible à calculer | Critique | Query | Oui | Saisir la date de naissance ou l'âge. |
-| `CRI_12` | Éligibilité contradictoire | Critique | Query | Oui | Vérifier la date de naissance et l'âge, puis corriger. |
+| `CRI_12` | Éligibilité contradictoire | Critique | Query | Oui | Vérifier la date de naissance sur un document et la corriger si elle est fausse. L'âge déclaré par la mère n'est jamais corrigé : si la date est juste, confirmer sans correction. |
 | `CRI_13` | Enfant éligible sans section vaccination | Critique | Query | Oui | Compléter la section vaccination. |
 | `CRI_20` | Même point GPS pour deux ménages | Critique | Query | Non (à valider) | Vérifier la visite ; reprendre le point GPS si besoin. |
 | `MAJ_07` | Sous-circuit invalide | Majeure | Query | Oui | Corriger le nombre de sous-grappes ou la sous-grappe tirée. |
