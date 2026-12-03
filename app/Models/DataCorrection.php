@@ -29,6 +29,9 @@ class DataCorrection extends Model
     /** Motif d'une correction proposée retirée par son auteur (réponse reprise avant la validation du superviseur). */
     public const WITHDRAWN_NOTE = 'Retirée : réponse reprise par le binôme pour être modifiée.';
 
+    /** Motif d'une correction proposée remplacée par celle du superviseur, de l'administrateur ou du data manager. */
+    public const AMENDED_NOTE = "Remplacée : réponse corrigée par le superviseur, l'administrateur ou le data manager.";
+
     /** Pseudo-variable : exclusion de la soumission de la base nettoyée (doublon). */
     public const EXCLUSION = '__exclusion';
 

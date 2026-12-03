@@ -227,7 +227,13 @@ class DataQueryController extends Controller
         $geo = $this->geoField($query);
         $agent = $user->can('respond', $query) ? $this->agentField($query) : null;
         $correctionField = $user->can('respond', $query) && ! $geo && ! $agent ? $this->correctionField($query, $focus['suggested_value']) : null;
-        $previous = $user->can('respond', $query) ? $this->previousResponse($query) : null;
+        // Correction de la réponse du binôme par le superviseur / data manager : formulaire de réponse pré-rempli avec elle.
+        $amending = request()->boolean('corriger') && QueryWorkflow::canAmend($user, $query);
+        $previous = match (true) {
+            $amending => $this->currentResponse($query),
+            $user->can('respond', $query) => $this->previousResponse($query),
+            default => null,
+        };
         if ($previous) {
             [$previous, $geo, $agent] = $this->prefill($previous, $correctionField, $geo, $agent);
         }
@@ -240,6 +246,8 @@ class DataQueryController extends Controller
                 ->where('variable', '!=', DataCorrection::EXCLUSION)->count() : 0,
             'correctionField' => $correctionField,
             'previous' => $previous,
+            'amending' => $amending,
+            'canAmend' => ! $amending && QueryWorkflow::canAmend($user, $query),
             'geoField' => $user->can('respond', $query) ? $geo : null,
             'agentField' => $agent,
             'reasons' => DataCorrection::REASONS,
@@ -282,6 +290,35 @@ class DataQueryController extends Controller
         if ($status === DataQuery::STATUS_CORRECTED && $corrections->isEmpty()) {
             return null;
         }
+
+        return $this->responseDetails($query, $status, $response, $corrections);
+    }
+
+    /**
+     * Réponse en attente (vérification du superviseur ou validation finale) : statut, justification et corrections
+     * proposées, pour pré-remplir le formulaire de celui qui la corrige. Null s'il n'y a pas de réponse.
+     *
+     * @return array{status: string, comment: string, explanation: ?string, pair: ?string, corrections: Collection<string, DataCorrection>}|null
+     */
+    private function currentResponse(DataQuery $query): ?array
+    {
+        $response = QueryEvent::where('data_query_id', $query->id)->where('type', 'status')->whereIn('to_status', DataQuery::RESPONSES)->latest('id')->first();
+        if (! $response) {
+            return null;
+        }
+        $corrections = DataCorrection::where('data_query_id', $query->id)->where('status', DataCorrection::STATUS_PROPOSED)
+            ->where('proposed_at', '>=', $response->created_at->copy()->subSeconds(5))
+            ->orderBy('id')->get()->toBase()->keyBy(fn (DataCorrection $c) => $c->variable.'@'.$c->instance_path);
+
+        return $this->responseDetails($query, $response->to_status, $response, $corrections);
+    }
+
+    /**
+     * @param  Collection<string, DataCorrection>  $corrections
+     * @return array{status: string, comment: string, explanation: ?string, pair: ?string, corrections: Collection<string, DataCorrection>}
+     */
+    private function responseDetails(DataQuery $query, string $status, ?QueryEvent $response, Collection $corrections): array
+    {
         $comment = trim((string) $response?->comment);
         [$pair, $explanation] = [null, null];
         // « Aucune valeur fausse » : réponse saisie comme correction, enregistrée comme valeur confirmée.
@@ -842,6 +879,11 @@ class DataQueryController extends Controller
             // Réponse du binôme : fermeture attendue à la validation finale (ex. irrésoluble), ou aucune.
             if (in_array($status, DataQuery::RESPONSES, true)) {
                 $query->closes_as = $closesAs ?? null;
+            }
+            if ($request->boolean('amend')) {
+                $workflow->amend($query, $request->user(), $status, $comment, $corrections, $query->closes_as);
+
+                return redirect()->route('queries.show', $query)->with('success', 'Réponse corrigée. Query : '.$query->fresh()->statusLabel().'.');
             }
             $workflow->transition($query, $status, $comment, $request->user(), $request->validated('password'), $corrections);
         } catch (InvalidArgumentException $e) {

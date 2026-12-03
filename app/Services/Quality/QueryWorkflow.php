@@ -99,7 +99,7 @@ class QueryWorkflow
             throw new InvalidArgumentException("Observation de paradonnées : rien à corriger dans le formulaire. Expliquez l'observation (réponse « valeur confirmée »).");
         }
         $isResponse = in_array($status, DataQuery::RESPONSES, true);
-        if ($user && ! self::allowed($user, $query, $status)) {
+        if ($user && ! $this->amending && ! self::allowed($user, $query, $status)) {
             throw new InvalidArgumentException(match (true) {
                 $isResponse => 'Vous ne pouvez pas répondre à cette query (elle n\'est pas assignée à votre compte).',
                 $status === DataQuery::STATUS_SUPERVISED => 'La vérification revient au superviseur de la zone (jamais l\'auteur de la réponse).',
@@ -241,7 +241,7 @@ class QueryWorkflow
      */
     public static function canWithdraw(User $user, DataQuery $query): bool
     {
-        return in_array($query->status, DataQuery::RESPONSES, true) && Gate::forUser($user)->allows('respond', $query);
+        return in_array($query->status, DataQuery::RESPONSES, true) && Gate::forUser($user)->allows('respond', $query) && ! self::canAmend($user, $query);
     }
 
     /**
@@ -284,6 +284,89 @@ class QueryWorkflow
         DashboardCache::bump();
 
         return $query;
+    }
+
+    /** Début du commentaire de l'événement de correction de la réponse par le superviseur ou le data manager. */
+    public const AMENDED_EVENT = "Réponse du binôme corrigée par le superviseur, l'administrateur ou le data manager.";
+
+    /** Vérification de sa propre correction par le superviseur (amend) : seul cas où il vérifie une réponse qu'il a saisie. */
+    private bool $amending = false;
+
+    /**
+     * Le superviseur, l'administrateur ou le data manager peut-il corriger lui-même la réponse (au lieu de la valider
+     * ou de la rejeter) ? Réponse en attente de vérification ; en attente de validation finale : administrateur et
+     * data manager seulement.
+     */
+    public static function canAmend(User $user, DataQuery $query): bool
+    {
+        $gate = Gate::forUser($user);
+        if (! $gate->allows('respond', $query)) {
+            return false;
+        }
+
+        return match (true) {
+            in_array($query->status, DataQuery::RESPONSES, true) => $gate->allows('supervise', $query) || $gate->allows('validate', $query),
+            $query->status === DataQuery::STATUS_SUPERVISED => $gate->allows('validate', $query),
+            default => false,
+        };
+    }
+
+    /**
+     * Correction de la réponse par le superviseur, l'administrateur ou le data manager : la réponse du binôme est
+     * remplacée (corrections proposées retirées, conservées au registre), puis la nouvelle réponse est
+     *  - vérifiée d'office si elle vient du superviseur (elle part en validation finale) ;
+     *  - validée et appliquée si elle vient de l'administrateur ou du data manager, sauf double validation (sévérités
+     *    paramétrées) : elle attend alors la validation finale d'une autre personne.
+     *
+     * @param  list<array<string, mixed>>  $corrections
+     */
+    public function amend(DataQuery $query, User $user, string $status, ?string $comment, array $corrections = [], ?string $closesAs = null): DataQuery
+    {
+        if (! in_array($status, DataQuery::RESPONSES, true)) {
+            throw new InvalidArgumentException('Corriger la réponse : choisissez une correction ou une valeur confirmée.');
+        }
+        DB::transaction(function () use ($query, $user) {
+            // Statut relu sous verrou : la réponse a pu être validée ou rejetée entre l'affichage et l'envoi.
+            $query->status = DataQuery::whereKey($query->id)->lockForUpdate()->value('status');
+            if (! self::canAmend($user, $query)) {
+                throw new InvalidArgumentException('La réponse a déjà été traitée (validée ou rejetée) : rechargez la page.');
+            }
+            $from = $query->status;
+            $this->cleaning->decide($query, false, $user, false, DataCorrection::AMENDED_NOTE);
+            $this->cleaning->releaseDependents($query, $user, "La réponse de la query d'origine a été corrigée par le superviseur ou le data manager");
+
+            $query->status = $query->assigned_to ? DataQuery::STATUS_SENT : DataQuery::STATUS_OPEN;
+            $query->responded_by = $query->responded_at = null;
+            $query->supervised_by = $query->supervised_at = null;
+            $query->validated_by = $query->resolved_at = $query->closed_at = null;
+            $query->resolved_by_query_id = null;
+            $query->auto_closed = false;
+            $query->save();
+
+            QueryEvent::create([
+                'data_query_id' => $query->id, 'user_id' => $user->id, 'type' => 'status',
+                'from_status' => $from, 'to_status' => $query->status, 'comment' => self::AMENDED_EVENT,
+            ]);
+        });
+
+        $query->closes_as = $closesAs;
+        $this->transition($query, $status, $comment, $user, null, $corrections);
+        $query->refresh();
+        // Correction prise en compte immédiatement (paramètre) et query close : rien de plus à faire.
+        if (! in_array($query->status, DataQuery::RESPONSES, true)) {
+            return $query;
+        }
+
+        $final = Gate::forUser($user)->allows('validate', $query) && ! AppSetting::requiresDoubleValidation($query->severity);
+        if ($final) {
+            return $this->transition($query, DataQuery::STATUS_VALIDATED, 'Réponse corrigée et validée directement.', $user);
+        }
+        $this->amending = true;
+        try {
+            return $this->transition($query, DataQuery::STATUS_SUPERVISED, "Réponse corrigée : vérifiée d'office, en attente de la validation finale.", $user);
+        } finally {
+            $this->amending = false;
+        }
     }
 
     /** Résultat de la dernière application immédiate (pour le message à l'utilisateur). */

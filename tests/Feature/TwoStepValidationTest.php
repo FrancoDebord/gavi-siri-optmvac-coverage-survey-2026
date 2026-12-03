@@ -156,6 +156,63 @@ class TwoStepValidationTest extends TestCase
         $this->actingAs($stranger)->post(route('queries.withdraw', $this->query))->assertForbidden();
     }
 
+    public function test_supervisor_corrects_the_team_response_which_goes_to_final_validation(): void
+    {
+        $this->respond();
+        // Le superviseur voit « Corriger la réponse » (pas la reprise réservée au binôme), le binôme non.
+        $this->actingAs($this->supervisor)->get(route('queries.show', $this->query))->assertOk()
+            ->assertSee('Corriger la réponse')->assertDontSee('Reprendre ma réponse pour la corriger');
+        $this->actingAs($this->team)->get(route('queries.show', $this->query))->assertOk()->assertDontSee('Corriger la réponse</a>', false);
+
+        // Formulaire pré-rempli avec la réponse du binôme.
+        $this->actingAs($this->supervisor)->get(route('queries.show', [$this->query, 'corriger' => 1]))->assertOk()
+            ->assertSee('La réponse du binôme est pré-remplie')->assertSee('value="2025-01-25"', false)
+            ->assertSee('Valeur proposée par le binôme')->assertSee('name="amend"', false);
+
+        $this->move($this->supervisor, DataQuery::STATUS_CORRECTED, ['amend' => '1', 'corrections' => [
+            ['variable' => 'Penta1date', 'instance_path' => $this->query->instance_path, 'new_value' => '2025-01-28', 'reason' => 'carnet'],
+        ]])->assertSessionHasNoErrors()->assertSessionHas('success');
+
+        $query = $this->query->fresh();
+        $this->assertSame(DataQuery::STATUS_SUPERVISED, $query->status, 'vérifiée d\'office : en validation finale');
+        $this->assertSame($this->supervisor->id, $query->responded_by);
+        $this->assertSame($this->supervisor->id, $query->supervised_by);
+        $corrections = DataCorrection::where('data_query_id', $query->id)->orderBy('id')->get();
+        $this->assertSame([DataCorrection::STATUS_REJECTED, DataCorrection::STATUS_PROPOSED], $corrections->pluck('status')->all());
+        $this->assertSame(DataCorrection::AMENDED_NOTE, $corrections[0]->decision_comment);
+        $this->assertSame('2025-01-28', $corrections[1]->new_value);
+
+        // Validation finale par l'administrateur : la correction du superviseur est appliquée.
+        $this->move($this->admin, DataQuery::STATUS_VALIDATED, ['password' => 'password'])->assertSessionHasNoErrors();
+        $this->assertSame(DataCorrection::STATUS_VALIDATED, $corrections[1]->fresh()->status);
+
+        // Une fois validée, plus de correction possible par le superviseur.
+        $this->move($this->supervisor, DataQuery::STATUS_CORRECTED, ['amend' => '1', 'corrections' => [
+            ['variable' => 'Penta1date', 'instance_path' => $this->query->instance_path, 'new_value' => '2025-01-29', 'reason' => 'carnet'],
+        ]])->assertSessionHasErrors('status');
+    }
+
+    public function test_administrator_corrects_and_validates_at_once_unless_double_validation(): void
+    {
+        $this->respond();
+        $this->query->update(['severity' => 'mineure']);
+        $this->move($this->admin, DataQuery::STATUS_CORRECTED, ['amend' => '1', 'corrections' => [
+            ['variable' => 'Penta1date', 'instance_path' => $this->query->instance_path, 'new_value' => '2025-01-28', 'reason' => 'carnet'],
+        ]])->assertSessionHasNoErrors();
+        $this->assertSame(DataCorrection::STATUS_VALIDATED, DataCorrection::where('data_query_id', $this->query->id)->latest('id')->value('status'));
+        $this->assertSame(DataQuery::STATUS_VALIDATED, $this->query->fresh()->status);
+
+        // Double validation (critique) : la correction de l'administrateur attend la validation d'une autre personne.
+        $this->move($this->admin, DataQuery::STATUS_OPEN, ['comment' => 'Revoir'])->assertSessionHasNoErrors();
+        $this->query->refresh()->update(['severity' => 'critique']);
+        $this->respond();
+        $this->move($this->admin, DataQuery::STATUS_CORRECTED, ['amend' => '1', 'corrections' => [
+            ['variable' => 'Penta1date', 'instance_path' => $this->query->instance_path, 'new_value' => '2025-01-27', 'reason' => 'carnet'],
+        ]])->assertSessionHasNoErrors();
+        $this->assertSame(DataQuery::STATUS_SUPERVISED, $this->query->fresh()->status);
+        $this->move($this->admin, DataQuery::STATUS_VALIDATED, ['password' => 'password'])->assertSessionHasErrors('status');
+    }
+
     public function test_taken_back_response_prefills_the_new_one(): void
     {
         $path = $this->query->instance_path;

@@ -211,6 +211,14 @@
                         default => \App\Models\DataQuery::STATUSES[$status],
                     }]);
                 $needsSignature = $signatureRequired && $user->can('validate', $query);
+                // Correction de la réponse par le superviseur / data manager : on répond à la place du binôme.
+                if ($amending) {
+                    $options = collect([\App\Models\DataQuery::STATUS_JUSTIFIED, \App\Models\DataQuery::STATUS_CORRECTED])
+                        ->reject(fn ($status) => ($paradata || $recallOnly) && $status === \App\Models\DataQuery::STATUS_CORRECTED)
+                        ->mapWithKeys(fn ($status) => [$status => \App\Models\DataQuery::STATUSES[$status]]);
+                    $needsSignature = false;
+                }
+                $amendFinal = $user->can('validate', $query) && ! $doubleValidation;
             @endphp
 
             @can('assign', $query)
@@ -293,9 +301,20 @@
                 </div>
             @endif
 
+            @if ($canAmend)
+                <div class="card mb-3 border-primary-subtle">
+                    <div class="card-header"><i class="bi bi-pencil me-1"></i>Corriger la réponse</div>
+                    <div class="card-body">
+                        <p class="small mb-2">La réponse du binôme n'est pas tout à fait juste ? Corrigez-la vous-même au lieu de la rejeter : votre réponse remplace la sienne (conservée dans l'historique),
+                            {{ $amendFinal ? 'puis elle est validée et les corrections sont appliquées.' : ($user->can('validate', $query) ? "puis elle attend la validation finale d'une autre personne (double validation)." : 'puis elle part directement en validation finale.') }}</p>
+                        <a href="{{ route('queries.show', [$query, 'corriger' => 1]) }}#query-status-form" class="btn btn-outline-primary w-100"><i class="bi bi-pencil me-1"></i>Corriger la réponse</a>
+                    </div>
+                </div>
+            @endif
+
             @if ($options->isNotEmpty() || $user->can('comment', $query))
                 <div class="card mb-3">
-                    <div class="card-header">Traitement</div>
+                    <div class="card-header">{{ $amending ? 'Corriger la réponse du binôme' : 'Traitement' }}</div>
                     <div class="card-body">
                         @if ($query->closes_as === \App\Models\DataQuery::STATUS_UNRESOLVABLE && in_array($query->status, [...\App\Models\DataQuery::RESPONSES, ...\App\Models\DataQuery::AWAITING_FINAL], true))
                             <div class="alert alert-secondary py-2 small"><i class="bi bi-info-circle me-1"></i>Réponse : valeur confirmée, rien à corriger. La validation finale fermera la query comme <strong>irrésoluble</strong>.</div>
@@ -306,7 +325,12 @@
                         @if ($options->isNotEmpty())
                             <form id="query-status-form" method="POST" action="{{ route('queries.status', $query) }}" class="mb-3" data-confirm-when="status:irresoluble" data-confirm-variant="warning" data-confirm-title="Query irrésoluble" data-confirm="Déclarer la query {{ $query->code }} irrésoluble ? Elle sera fermée sans correction de la donnée.">
                                 @csrf
-                                @if ($previous)
+                                @if ($amending)
+                                    <input type="hidden" name="amend" value="1">
+                                    <div class="alert alert-primary py-2 small"><i class="bi bi-pencil me-1"></i>{{ $previous ? 'La réponse du binôme est pré-remplie : corrigez ce qui est faux.' : 'Saisissez la bonne réponse.' }}
+                                        {{ $amendFinal ? "À l'envoi, elle est validée et les corrections appliquées." : "À l'envoi, elle part en validation finale." }}
+                                        <a href="{{ route('queries.show', $query) }}" class="ms-1">Annuler</a></div>
+                                @elseif ($previous)
                                     <div class="alert alert-warning py-2 small"><i class="bi bi-arrow-counterclockwise me-1"></i>Votre réponse précédente est pré-remplie : corrigez ce qui est faux, puis renvoyez-la au superviseur.</div>
                                 @endif
                                 <label class="form-label" for="status">Action</label>

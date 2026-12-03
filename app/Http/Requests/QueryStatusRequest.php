@@ -36,6 +36,8 @@ class QueryStatusRequest extends FormRequest
             'status' => ['required', Rule::in(array_keys(DataQuery::STATUSES))],
             'comment' => ['nullable', 'string', 'max:2000'],
             'password' => ['nullable', 'string', 'max:255'],
+            // Correction de la réponse du binôme par le superviseur, l'administrateur ou le data manager.
+            'amend' => ['nullable', 'boolean'],
             'pair_choice' => ['nullable', 'string', 'max:10'],
             'explanation' => ['nullable', 'string', 'max:255'],
             // Dose non reçue (confirmé sur le carnet) : source et commentaire communs aux corrections.
