@@ -89,7 +89,13 @@ class DataQueryController extends Controller
 
     public function index(Request $request): View
     {
+        // Queries résolues (validation finale) : liste à part, hors de la liste de travail. Les liens qui filtrent sur le
+        // statut « résolu » (tableau de bord) y mènent directement.
+        $resolved = $request->input('vue') === 'resolues' || $request->input('resolution') === DataQuery::RESOLUTION_RESOLVED
+            || $request->input('status') === DataQuery::STATUS_VALIDATED;
+
         return view('queries.index', [
+            'resolvedView' => $resolved,
             'assignees' => $request->user()->can('assign queries') || $request->user()->can('view dashboards') ? self::assignableUsers() : collect(),
             'reviewers' => $request->user()->can('validate queries') ? self::reviewerUsers() : collect(),
             // Règles des queries, et celles des observations de supervision envoyées dans les queries.
@@ -164,7 +170,7 @@ class DataQueryController extends Controller
             ]);
 
         // Barre de progression : mêmes filtres, tous statuts de résolution confondus.
-        $extra = ['status' => null, 'resolution' => null, 'reviewer' => null, 'overdue' => null, 'code' => null] + QueryDashboardController::extra($request);
+        $extra = ['status' => null, 'resolution' => null, 'reviewer' => null, 'overdue' => null, 'code' => null, 'view' => null] + QueryDashboardController::extra($request);
         $byStatus = (new QueryStats(Filters::fromRequest($request), $extra))->queries()->selectRaw('data_queries.status, count(*) as n')
             ->groupBy('data_queries.status')->pluck('n', 'status');
 
@@ -243,6 +249,7 @@ class DataQueryController extends Controller
             'assignees' => request()->user()->can('assign', $query) ? self::assignableUsers() : collect(),
             'reviewers' => request()->user()->can('assignReview', $query) ? self::reviewerUsers() : collect(),
             'doubleValidation' => AppSetting::requiresDoubleValidation($query->severity),
+            'signatureRequired' => AppSetting::requiresSignature($query->severity),
             'photos' => $photos->forQuery($query),
             'related' => DataQuery::where('household_id', $query->household_id)->whereKeyNot($query->id)->latest('id')->limit(20)->get(),
         ]);

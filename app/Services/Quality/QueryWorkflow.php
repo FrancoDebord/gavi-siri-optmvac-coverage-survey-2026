@@ -120,10 +120,13 @@ class QueryWorkflow
             if ($status === DataQuery::STATUS_VALIDATED && (int) $query->responded_by === (int) $user->id) {
                 throw new InvalidArgumentException('Double validation : la réponse doit être validée par une autre personne que son auteur.');
             }
-            if (! $password || ! Hash::check($password, $user->password)) {
-                throw new InvalidArgumentException('Signature électronique : saisissez votre mot de passe pour valider une query '.$query->severity.'.');
+            // Signature électronique, sauf si l'administrateur l'a désactivée (paramètres) : la revue par une autre personne reste exigée.
+            if (AppSetting::get(AppSetting::SIGNATURE)) {
+                if (! $password || ! Hash::check($password, $user->password)) {
+                    throw new InvalidArgumentException('Signature électronique : saisissez votre mot de passe pour valider une query '.$query->severity.'.');
+                }
+                $signed = true;
             }
-            $signed = true;
         }
 
         // Corrections proposées en attente : réponse « correction », vérifiée ou non par le superviseur.

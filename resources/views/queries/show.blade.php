@@ -210,7 +210,7 @@
                         },
                         default => \App\Models\DataQuery::STATUSES[$status],
                     }]);
-                $needsSignature = $doubleValidation && $user->can('validate', $query);
+                $needsSignature = $signatureRequired && $user->can('validate', $query);
             @endphp
 
             @can('assign', $query)

@@ -55,6 +55,12 @@
                     </div>
                 @endforeach
                 <div class="form-text">Pour ces sévérités, la réponse est validée par une autre personne que son auteur, qui signe en ressaisissant son mot de passe (validation ou irrésoluble). Par défaut : queries critiques.</div>
+                <input type="hidden" name="signature" value="0">
+                <div class="form-check form-switch mt-2">
+                    <input class="form-check-input" type="checkbox" role="switch" name="signature" value="1" id="signature" @checked(old('signature', $signature))>
+                    <label class="form-check-label" for="signature">Exiger le mot de passe (signature électronique) à la validation</label>
+                </div>
+                <div class="form-text">Désactivé : les queries se valident sans mot de passe. La validation par une autre personne que l'auteur de la réponse reste exigée.</div>
             </fieldset>
         </div>
         <div class="card-footer text-end">

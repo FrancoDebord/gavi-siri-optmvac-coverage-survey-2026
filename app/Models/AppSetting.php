@@ -17,6 +17,9 @@ class AppSetting extends Model
 
     public const DOUBLE_VALIDATION = 'queries.double_validation';
 
+    /** Signature électronique (ressaisie du mot de passe) à la validation des queries en double validation. */
+    public const SIGNATURE = 'queries.signature';
+
     /** Corrections appliquées immédiatement si elles lèvent l'erreur sans en créer (revue a posteriori). */
     public const AUTO_APPLY = 'queries.auto_apply';
 
@@ -28,6 +31,7 @@ class AppSetting extends Model
         self::AUTO_ASSIGN => 'none',
         self::DUE_DAYS => 3,
         self::DOUBLE_VALIDATION => ['critique'],
+        self::SIGNATURE => true,
         self::AUTO_APPLY => false,
         self::AI_READING => false,
     ];
@@ -70,5 +74,11 @@ class AppSetting extends Model
     public static function requiresDoubleValidation(string $severity): bool
     {
         return in_array($severity, (array) self::get(self::DOUBLE_VALIDATION), true);
+    }
+
+    /** La validation de la query exige-t-elle le mot de passe (double validation et signature activée) ? */
+    public static function requiresSignature(string $severity): bool
+    {
+        return self::requiresDoubleValidation($severity) && (bool) self::get(self::SIGNATURE);
     }
 }

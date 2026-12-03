@@ -163,6 +163,44 @@ class QueryManagementTest extends TestCase
         $this->assertFalse(AppSetting::requiresDoubleValidation('critique'));
     }
 
+    public function test_signature_can_be_disabled_in_settings(): void
+    {
+        $admin = $this->user(User::ROLE_ADMIN);
+        $manager = $this->user(User::ROLE_DATA_MANAGER);
+        $second = $this->user(User::ROLE_DATA_MANAGER);
+        $query = $this->teamQuery();
+        $query->update(['severity' => 'critique']);
+
+        $this->actingAs($admin)->get(route('settings.edit'))->assertOk()->assertSee('Exiger le mot de passe');
+        $this->actingAs($admin)->put(route('settings.update'), ['auto_assign' => 'none', 'due_days' => 3, 'double_validation' => ['critique'], 'signature' => '0'])
+            ->assertSessionHas('success');
+        $this->assertFalse(AppSetting::requiresSignature('critique'));
+        $this->assertTrue(AppSetting::requiresDoubleValidation('critique'));
+
+        $this->actingAs($manager)->post(route('queries.status', $query), ['status' => DataQuery::STATUS_JUSTIFIED, 'comment' => 'Vérifié d\'après la photo']);
+        // Plus de mot de passe, mais l'auteur ne valide toujours pas sa propre réponse.
+        $this->actingAs($manager)->post(route('queries.status', $query), ['status' => DataQuery::STATUS_VALIDATED])->assertSessionHasErrors('status');
+        $this->actingAs($second)->get(route('queries.show', $query))->assertOk()->assertDontSee('Signature électronique : votre mot de passe');
+        $this->actingAs($second)->post(route('queries.status', $query), ['status' => DataQuery::STATUS_VALIDATED])->assertSessionHas('success');
+        $this->assertDatabaseHas('query_events', ['data_query_id' => $query->id, 'to_status' => DataQuery::STATUS_VALIDATED, 'signed' => false]);
+    }
+
+    public function test_validated_queries_move_to_the_resolved_list(): void
+    {
+        $manager = $this->user(User::ROLE_DATA_MANAGER);
+        $query = $this->teamQuery();
+        $query->update(['status' => DataQuery::STATUS_VALIDATED]);
+        $ids = fn (array $params) => collect($this->actingAs($manager)->getJson(route('queries.datatable', ['draw' => 1, 'length' => 100] + $params))->json('data'))->pluck('id');
+
+        $this->assertNotContains($query->id, $ids(['vue' => 'actives']));
+        $this->assertNotContains($query->id, $ids(['vue' => 'actives', 'a_valider' => 'moi']));
+        $this->assertSame([$query->id], $ids(['vue' => 'resolues'])->all());
+        $this->assertContains($query->id, $ids([]));
+
+        $this->actingAs($manager)->get(route('queries.index', ['vue' => 'resolues']))->assertOk()->assertSee('Queries résolues (validation finale)')->assertSee('data-view="resolues"', false);
+        $this->actingAs($manager)->get(route('queries.index'))->assertOk()->assertSee('data-view="actives"', false);
+    }
+
     public function test_bulk_validation_signs_once_and_skips_own_responses(): void
     {
         $manager = $this->user(User::ROLE_DATA_MANAGER);

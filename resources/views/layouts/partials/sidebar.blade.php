@@ -123,7 +123,8 @@
     <a class="{{ $link('remaining-villages.*') }}" href="{{ route('remaining-villages.index') }}"><i class="bi bi-hourglass-split"></i><span class="label">Villages restants</span></a>
     <a class="{{ $link('submissions.*') }}" href="{{ route('submissions.index') }}"><i class="bi bi-house-door"></i><span class="label">Soumissions</span></a>
     <a class="{{ $link('queries.dashboard') }}" href="{{ route('queries.dashboard') }}"><i class="bi bi-clipboard2-pulse"></i><span class="label">Dashboard queries</span></a>
-    <a class="{{ $link('queries.index', 'queries.index') }} {{ request()->routeIs('queries.show') ? 'active' : '' }}" href="{{ route('queries.index') }}"><i class="bi bi-list-check"></i><span class="label">Liste des queries
+    @php($resolvedList = request()->routeIs('queries.index') && request('vue') === 'resolues')
+    <a class="{{ $resolvedList ? 'nav-link' : $link('queries.index', 'queries.index') }} {{ request()->routeIs('queries.show') ? 'active' : '' }}" href="{{ route('queries.index') }}"><i class="bi bi-list-check"></i><span class="label">Liste des queries
         @if ($myQueries = \App\Models\DataQuery::where('assigned_to', auth()->id())->whereIn('status', \App\Models\DataQuery::UNRESOLVED)->count())<span class="badge rounded-pill text-bg-primary ms-1" title="Queries qui vous sont assignées">{{ $myQueries }}</span>@endif
         @if ($myReviews = \App\Models\DataQuery::where('reviewer_id', auth()->id())->whereIn('status', \App\Models\DataQuery::RESPONSES)->count())<span class="badge rounded-pill text-bg-warning ms-1" title="Queries à valider par vous">{{ $myReviews }}</span>@endif</span></a>
     {{-- Validation en deux temps : réponses des binômes à vérifier (superviseurs), puis validation finale (administrateur). --}}
@@ -137,6 +138,8 @@
         <a class="nav-link {{ request('resolution') === \App\Models\DataQuery::RESOLUTION_SUPERVISED ? 'active' : '' }}" href="{{ route('queries.index', ['resolution' => \App\Models\DataQuery::RESOLUTION_SUPERVISED]) }}"><i class="bi bi-patch-check"></i><span class="label">Validation finale
             @if ($toFinalize)<span class="badge rounded-pill text-bg-info ms-1">{{ $toFinalize }}</span>@endif</span></a>
     @endcan
+    {{-- Queries résolues (validation finale) : sorties de la liste de travail, consultables ici. --}}
+    <a class="nav-link {{ $resolvedList ? 'active' : '' }}" href="{{ route('queries.index', ['vue' => 'resolues']) }}"><i class="bi bi-check2-all"></i><span class="label">Queries résolues</span></a>
     <a class="{{ $link('correction-sheets.*') }}" href="{{ route('correction-sheets.index') }}"><i class="bi bi-card-checklist"></i><span class="label">Fiches de corrections</span></a>
     <a class="{{ $link('observations.*') }}" href="{{ route('observations.index') }}"><i class="bi bi-binoculars"></i><span class="label">Observations de supervision</span></a>
     @can('validate queries')

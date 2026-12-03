@@ -1,6 +1,7 @@
-<x-layouts.app title="Liste des queries" page="queries-list">
-    <div id="queries-list" data-url="{{ route('queries.datatable') }}" data-ids-url="{{ route('queries.ids') }}" data-bulk-url="{{ route('queries.bulk') }}" data-bulk-assign-url="{{ route('queries.bulk-assign') }}" data-bulk-review-url="{{ route('queries.bulk-review-assign') }}" data-can-process="{{ auth()->user()->can('process queries') || auth()->user()->can('validate queries') || auth()->user()->can('review queries') ? '1' : '0' }}">
-        <x-page-header title="Liste des queries" :subtitle="$lastRun ? 'Dernière exécution du moteur : '.$lastRun->started_at->format('d/m/Y H:i').' ('.($lastRun->status === 'success' ? $lastRun->households_checked.' ménages contrôlés' : 'échec').')' : 'Le moteur n\'a pas encore été exécuté.'">
+<x-layouts.app :title="$resolvedView ? 'Queries résolues' : 'Liste des queries'" page="queries-list">
+    {{-- Deux listes : queries en cours (jusqu'à la validation finale) et queries résolues (validées), séparées. --}}
+    <div id="queries-list" data-view="{{ $resolvedView ? 'resolues' : 'actives' }}" data-url="{{ route('queries.datatable') }}" data-ids-url="{{ route('queries.ids') }}" data-bulk-url="{{ route('queries.bulk') }}" data-bulk-assign-url="{{ route('queries.bulk-assign') }}" data-bulk-review-url="{{ route('queries.bulk-review-assign') }}" data-can-process="{{ auth()->user()->can('process queries') || auth()->user()->can('validate queries') || auth()->user()->can('review queries') ? '1' : '0' }}">
+        <x-page-header :title="$resolvedView ? 'Queries résolues (validation finale)' : 'Liste des queries'" :subtitle="$lastRun ? 'Dernière exécution du moteur : '.$lastRun->started_at->format('d/m/Y H:i').' ('.($lastRun->status === 'success' ? $lastRun->households_checked.' ménages contrôlés' : 'échec').')' : 'Le moteur n\'a pas encore été exécuté.'">
             @can('run quality checks')
                 <form method="POST" action="{{ route('queries.run') }}" data-confirm="Relancer le moteur de queries sur toutes les soumissions ?">
                     @csrf
@@ -12,12 +13,13 @@
             @endcan
         </x-page-header>
 
-        <x-filter-bar storage-key="queries-list" date-label="Date de collecte" :sources="false">
+        <x-filter-bar :storage-key="$resolvedView ? 'queries-resolved' : 'queries-list'" date-label="Date de collecte" :sources="false">
+            @unless ($resolvedView)
             <div class="col-6 col-md-3 col-xl-2">
                 <label class="form-label small mb-0" for="f-resolution">Statut de résolution</label>
                 <select id="f-resolution" class="form-select form-select-sm" data-filter="resolution">
                     <option value="">Tous</option>
-                    @foreach (\App\Models\DataQuery::RESOLUTIONS as $key => $resolution)
+                    @foreach (\Illuminate\Support\Arr::except(\App\Models\DataQuery::RESOLUTIONS, \App\Models\DataQuery::RESOLUTION_RESOLVED) as $key => $resolution)
                         <option value="{{ $key }}">{{ $resolution['label'] }}</option>
                     @endforeach
                 </select>
@@ -26,11 +28,12 @@
                 <label class="form-label small mb-0" for="f-status">Statut détaillé</label>
                 <select id="f-status" class="form-select form-select-sm" data-filter="status">
                     <option value="">Tous</option>
-                    @foreach (\App\Models\DataQuery::STATUSES as $key => $label)
+                    @foreach (\Illuminate\Support\Arr::except(\App\Models\DataQuery::STATUSES, \App\Models\DataQuery::STATUS_VALIDATED) as $key => $label)
                         <option value="{{ $key }}">{{ $label }}</option>
                     @endforeach
                 </select>
             </div>
+            @endunless
             <div class="col-6 col-md-3 col-xl-2">
                 <label class="form-label small mb-0" for="f-severity">Sévérité</label>
                 <select id="f-severity" class="form-select form-select-sm" data-filter="severity">
@@ -218,11 +221,14 @@
                             <label class="form-label" for="modal-comment">Justification / motif</label>
                             <textarea id="modal-comment" name="comment" rows="3" class="form-control" maxlength="2000"></textarea>
                         </div>
+                        {{-- Mot de passe : seulement si la signature électronique est exigée (paramètres). --}}
+                        @if (\App\Models\AppSetting::get(\App\Models\AppSetting::SIGNATURE))
                         <div id="modal-signature" class="d-none">
                             <label class="form-label" for="modal-password"><i class="bi bi-pen me-1"></i>Signature électronique : votre mot de passe</label>
                             <input id="modal-password" type="password" name="password" class="form-control" autocomplete="current-password">
                             <div class="form-text">Exigée pour les queries en double validation ({{ implode(', ', (array) \App\Models\AppSetting::get(\App\Models\AppSetting::DOUBLE_VALIDATION)) ?: 'aucune' }}). Une réponse n'est jamais validée par son propre auteur.</div>
                         </div>
+                        @endif
                     </div>
                     <div class="modal-footer">
                         <button type="button" class="btn btn-light" data-bs-dismiss="modal">Annuler</button>

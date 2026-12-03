@@ -105,8 +105,9 @@ Un superviseur ne vérifie jamais sa propre réponse. L'administrateur et le dat
      - *Exclusion* : la soumission sort de la base nettoyée et ses queries sont fermées.
    - **Rejeter** : motif obligatoire. La query revient à l'assigné et les corrections proposées sont rejetées (elles restent au registre).
    - **Irrésoluble** : motif obligatoire (ménage injoignable, carnet perdu…). La query est fermée sans correction.
-3. **Double validation** (sévérités paramétrées) : le validateur n'est pas l'auteur de la réponse et il signe avec son mot de passe. La plateforme bloque toute validation par l'auteur.
+3. **Double validation** (sévérités paramétrées) : le validateur n'est pas l'auteur de la réponse et il signe avec son mot de passe. La plateforme bloque toute validation par l'auteur. L'administrateur peut désactiver la signature (mot de passe) dans les paramètres ; la validation par une autre personne reste exigée.
 4. **Validation en bloc** : elle est possible, avec une seule signature. Chaque query est contrôlée individuellement, et les refus sont listés.
+5. **Queries résolues** : après la validation finale, la query sort de la liste de travail (et des listes « à valider ») et se retrouve dans la liste « Queries résolues ».
 
 ### 5.5 Réouverture
 
@@ -163,3 +164,4 @@ Ils sont revus *[à compléter : fréquence, instance]*.
 | 1.4 | 30/11/2026 | Rappel du caregiver jamais corrigé : corrections du rappel annulées, queries du rappel clôturées, rappel retiré des corrections proposées | *[à compléter]* |
 | 1.5 | 02/12/2026 | Reprise de sa réponse par le binôme pour la corriger, tant que le superviseur ne l'a pas validée (5.4) | *[à compléter]* |
 | 1.6 | 02/12/2026 | Dose notée reçue à tort : réponse « non reçue, confirmé sur le carnet » (âge minimal, ordre et intervalle des doses) (5.3) | *[à compléter]* |
+| 1.7 | 03/12/2026 | Queries résolues dans une liste à part ; signature par mot de passe désactivable dans les paramètres (5.4) | *[à compléter]* |

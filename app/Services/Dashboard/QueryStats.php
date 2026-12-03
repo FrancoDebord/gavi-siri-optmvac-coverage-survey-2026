@@ -50,6 +50,11 @@ class QueryStats
         if ($this->filters->get('source')) {
             $this->filters->applyThroughHouseholds($query, 'data_queries.household_id');
         }
+        if (! empty($this->extra['view'])) {
+            $this->extra['view'] === 'resolues'
+                ? $query->where('data_queries.status', DataQuery::STATUS_VALIDATED)
+                : $query->where('data_queries.status', '!=', DataQuery::STATUS_VALIDATED);
+        }
         if (! empty($this->extra['status'])) {
             $this->extra['status'] === 'non_resolues'
                 ? $query->whereIn('data_queries.status', DataQuery::UNRESOLVED)

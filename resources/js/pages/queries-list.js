@@ -31,6 +31,8 @@ export default function queriesListPage() {
     const modalEl = document.getElementById('status-modal');
     const modal = modalEl ? new window.bootstrap.Modal(modalEl) : null;
     const canProcess = root.dataset.canProcess === '1';
+    // Liste affichée : queries en cours (actives) ou résolues (validation finale), jamais mélangées.
+    const view = { vue: root.dataset.view || 'actives' };
     let current = {};
     let selection = new Set();
 
@@ -48,6 +50,7 @@ export default function queriesListPage() {
                 order_column: request.columns[request.order[0]?.column]?.data ?? 'collection_date',
                 order_dir: request.order[0]?.dir ?? 'desc',
                 ...current,
+                ...view,
             });
             fetch(`${root.dataset.url}?${params}`, { headers: { Accept: 'application/json' }, credentials: 'same-origin' })
                 .then((r) => r.json())
@@ -112,7 +115,7 @@ export default function queriesListPage() {
         current = filters.values();
         dt.ajax.reload();
     });
-    bindExportLinks(root, () => current);
+    bindExportLinks(root, () => ({ ...current, ...view }));
 
     // Export : options du formulaire (format, regroupement) + filtres affichés.
     const exportForm = document.getElementById('export-form');
@@ -146,7 +149,7 @@ export default function queriesListPage() {
         const button = event.currentTarget;
         button.disabled = true;
         try {
-            const result = await getJson(root.dataset.idsUrl, { ...current, search: dt.search() });
+            const result = await getJson(root.dataset.idsUrl, { ...current, ...view, search: dt.search() });
             selection = new Set(result.ids);
             table.querySelectorAll('.row-select').forEach((box) => { box.checked = selection.has(box.value); });
             updateSelection();
@@ -188,7 +191,8 @@ export default function queriesListPage() {
         form.dataset.ids = JSON.stringify(ids);
         form.querySelector('[name="status"]').value = '';
         form.querySelector('[name="comment"]').value = '';
-        form.querySelector('[name="password"]').value = '';
+        const pwd = form.querySelector('[name="password"]');
+        if (pwd) pwd.value = '';
         document.getElementById('modal-signature')?.classList.add('d-none');
         form.querySelectorAll('[name="status"] option').forEach((opt) => {
             const allowed = opt.dataset.from ? JSON.parse(opt.dataset.from) : null;
@@ -273,7 +277,7 @@ export default function queriesListPage() {
             return;
         }
         try {
-            const password = form.querySelector('[name="password"]').value;
+            const password = form.querySelector('[name="password"]')?.value;
             const result = await postJson(root.dataset.bulkUrl, { ids, status, comment, password: password || null });
             toast(result.message, result.errors?.length ? 'warning' : 'success');
             modal.hide();

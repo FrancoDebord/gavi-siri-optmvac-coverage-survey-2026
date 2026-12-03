@@ -20,6 +20,7 @@ class SettingsController extends Controller
             'autoAssign' => AppSetting::get(AppSetting::AUTO_ASSIGN),
             'dueDays' => (int) AppSetting::get(AppSetting::DUE_DAYS),
             'doubleValidation' => (array) AppSetting::get(AppSetting::DOUBLE_VALIDATION),
+            'signature' => (bool) AppSetting::get(AppSetting::SIGNATURE),
             'autoApply' => (bool) AppSetting::get(AppSetting::AUTO_APPLY),
             'aiReading' => (bool) AppSetting::get(AppSetting::AI_READING),
             'aiConfigured' => PhotoReader::configured(),
@@ -39,6 +40,7 @@ class SettingsController extends Controller
             AppSetting::AUTO_ASSIGN => $data['auto_assign'],
             AppSetting::DUE_DAYS => (int) $data['due_days'],
             AppSetting::DOUBLE_VALIDATION => array_values($data['double_validation'] ?? []),
+            AppSetting::SIGNATURE => $request->boolean('signature'),
             AppSetting::AUTO_APPLY => $request->boolean('auto_apply'),
             AppSetting::AI_READING => $request->boolean('ai_reading') && PhotoReader::configured(),
         ];
