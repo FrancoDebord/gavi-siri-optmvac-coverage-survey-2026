@@ -3,7 +3,6 @@
 namespace App\Services\Quality;
 
 use App\Exports\QueriesExport;
-use App\Models\Caregiver;
 use App\Models\DataQuery;
 use App\Models\PhotoCheck;
 use App\Services\Cleaning\CorrectionApplier;
@@ -74,7 +73,9 @@ final class QueryFocus
             'question' => $query->variable_label,
             'variable' => $query->variable,
             'member' => $query->instance_path ? QueriesExport::memberLabel($query->instance_path) : null,
-            'uri' => self::uri($query),
+            // Identifiants ODK Central de l'élément concerné (ménage ou membre), tels que dans les exports CSV de Central.
+            'key' => $query->odk_key,
+            'parent_key' => $query->odk_parent_key,
             'submission' => $query->submission_uuid,
             'raw' => $wholeHousehold ? $raw : $label($raw),
             'whole_household' => $wholeHousehold,
@@ -91,19 +92,6 @@ final class QueryFocus
             'short_label' => $query->variable ? RelatedFields::label($query->variable) : null,
             'related' => $related,
         ];
-    }
-
-    /** Identifiant ODK de l'instance concernée (enfant ou caregiver), sinon de la soumission. */
-    private static function uri(DataQuery $query): ?string
-    {
-        if ($query->child_id) {
-            return $query->child?->repeat_key ?: null;
-        }
-        if ($query->caregiver_id) {
-            return Caregiver::whereKey($query->caregiver_id)->value('repeat_key');
-        }
-
-        return null;
     }
 
     /**

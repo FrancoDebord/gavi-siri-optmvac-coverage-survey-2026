@@ -42,13 +42,13 @@ class QueriesExport implements WithMultipleSheets
     public const HEADINGS = [
         'Code query', 'Libellé', 'Description de l\'erreur', 'Suggestion de résolution', 'Variable', 'Question',
         'Valeur observée', 'Valeur attendue', 'Règle', 'Sévérité', 'Statut de résolution', 'Statut détaillé',
-        'Binôme', 'Agent', 'ID ménage', 'ID soumission', 'Membre concerné', 'Zone sanitaire', 'Commune', 'Village', 'Grappe',
+        'Binôme', 'Agent', 'ID ménage', 'ID soumission', 'KEY', 'PARENT_KEY', 'Membre concerné', 'Zone sanitaire', 'Commune', 'Village', 'Grappe',
         'Date de collecte', 'Date de génération', 'Date de résolution', 'Dernier commentaire',
     ];
 
     /** Colonnes des groupes (clé de regroupement dans une ligne exportée). */
     private const GROUP_COLUMNS = [
-        'team' => 12, 'collector' => 13, 'health_zone' => 17, 'commune' => 18, 'village' => 19, 'cluster' => 20, 'rule' => 8, 'resolution' => 10,
+        'team' => 12, 'collector' => 13, 'health_zone' => 19, 'commune' => 20, 'village' => 21, 'cluster' => 22, 'rule' => 8, 'resolution' => 10,
     ];
 
     public function __construct(
@@ -129,6 +129,8 @@ class QueriesExport implements WithMultipleSheets
             $q->collector,
             $q->household_code,
             $q->submission_uuid,
+            $q->odk_key,
+            $q->odk_parent_key,
             self::memberLabel($q->instance_path),
             $q->zone,
             $q->commune,

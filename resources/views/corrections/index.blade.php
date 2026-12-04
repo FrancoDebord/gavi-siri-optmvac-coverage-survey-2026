@@ -82,7 +82,9 @@
                             @if ($correction->household)<a href="{{ route('households.show', $correction->household) }}">{{ $correction->household->household_code ?? $correction->submission_uuid }}</a>@else {{ $correction->submission_uuid }} @endif
                             <div class="text-muted">{{ $correction->household?->healthZone?->name }}@if ($correction->data_query_id) · <a href="{{ route('queries.show', $correction->data_query_id) }}">{{ \App\Models\DataQuery::codeFor($correction->data_query_id) }}</a>@endif</div>
                         </td>
-                        <td><code>{{ $correction->variableLabel() }}</code>@if ($correction->instance_path)<div class="text-muted">{{ \App\Exports\QueriesExport::memberLabel($correction->instance_path) }}</div>@endif</td>
+                        <td><code>{{ $correction->variableLabel() }}</code>@if ($correction->instance_path)<div class="text-muted">{{ \App\Exports\QueriesExport::memberLabel($correction->instance_path) }}</div>@endif
+                            @if ($correction->odk_key)<div class="text-muted text-break">KEY <code class="user-select-all">{{ $correction->odk_key }}</code></div>@endif
+                            @if ($correction->odk_parent_key)<div class="text-muted text-break">PARENT_KEY <code class="user-select-all">{{ $correction->odk_parent_key }}</code></div>@endif</td>
                         <td>{{ $correction->displayValue($correction->source_value) }}</td>
                         <td>{{ $correction->displayValue($correction->old_value) }}</td>
                         <td class="fw-semibold">{{ $correction->displayValue($correction->new_value) }}</td>

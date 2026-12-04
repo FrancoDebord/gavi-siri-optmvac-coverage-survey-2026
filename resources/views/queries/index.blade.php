@@ -176,7 +176,7 @@
                                 <label class="form-check-label" for="format-csv">CSV (; – une seule table)</label>
                             </div>
                         </div>
-                        <p class="small text-muted mt-3 mb-0">Colonnes : code, libellé, description de l'erreur, suggestion de résolution, variable et question, valeurs observée/attendue, règle, sévérité, statut de résolution, binôme, agent, ID ménage, zone sanitaire, commune, village, grappe, dates de collecte, de génération et de résolution, dernier commentaire.</p>
+                        <p class="small text-muted mt-3 mb-0">Colonnes : code, libellé, description de l'erreur, suggestion de résolution, variable et question, valeurs observée/attendue, règle, sévérité, statut de résolution, binôme, agent, ID ménage, KEY et PARENT_KEY ODK, zone sanitaire, commune, village, grappe, dates de collecte, de génération et de résolution, dernier commentaire.</p>
                     </div>
                     <div class="modal-footer">
                         <span class="small text-muted me-auto" data-export-count></span>

@@ -11,6 +11,7 @@ use App\Models\QualityRun;
 use App\Models\QueryEvent;
 use App\Models\User;
 use App\Services\Dictionary\Dictionary;
+use App\Services\Import\OdkKeys;
 use App\Services\Quality\Rules\ExpressionRule;
 use App\Support\DashboardCache;
 use Carbon\CarbonImmutable;
@@ -48,6 +49,9 @@ class QualityEngine
     private array $accountTeams = [];
 
     private array $touched = [];
+
+    /** @var array<int, array> index des repeats par chemin (KEY / PARENT_KEY ODK), pour le lot de ménages en cours */
+    private array $pathIndexes = [];
 
     private int $opened = 0;
 
@@ -120,6 +124,7 @@ class QualityEngine
                         $checked++;
                     }
                     $this->flush();
+                    $this->pathIndexes = [];
                 });
 
             foreach ($failures as $code => $message) {
@@ -242,7 +247,7 @@ class QualityEngine
         // Binôme qui traite la query : celui que désigne la règle, sinon celui du compte ODK qui a soumis la donnée
         // quand l'agent sélectionné est d'un autre binôme (c'est le binôme du compte qui a collecté).
         $teamId = $candidate->teamId ?? $this->submitterTeam($household);
-        $description = $this->describe($rule, $candidate, $observed);
+        $description = $this->describe($rule, $candidate, $observed) + OdkKeys::forMember($household, $candidate->scope?->path, $this->pathIndexes);
 
         if (! $existing) {
             $this->toInsert[$fingerprint] = $description + [

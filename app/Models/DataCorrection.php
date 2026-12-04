@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Services\Dictionary\Dictionary;
+use App\Services\Import\OdkKeys;
 use App\Support\MultipleChoice;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
@@ -62,7 +63,7 @@ class DataCorrection extends Model
     ];
 
     protected $fillable = [
-        'submission_uuid', 'household_id', 'data_query_id', 'variable', 'instance_path', 'source_value', 'old_value',
+        'submission_uuid', 'household_id', 'data_query_id', 'variable', 'instance_path', 'odk_key', 'odk_parent_key', 'source_value', 'old_value',
         'new_value', 'reason', 'source_reference', 'comment', 'status', 'proposed_by', 'proposed_at', 'decided_by',
         'decided_at', 'signed', 'decision_comment', 'superseded_by', 'applied_at', 'auto_applied', 'reviewed_by', 'reviewed_at',
     ];
@@ -77,6 +78,20 @@ class DataCorrection extends Model
             'auto_applied' => 'boolean',
             'reviewed_at' => 'datetime',
         ];
+    }
+
+    /** KEY / PARENT_KEY ODK de l'élément corrigé (ménage ou membre), fixés à l'enregistrement de la correction. */
+    protected static function booted(): void
+    {
+        static::creating(function (DataCorrection $correction) {
+            if ($correction->odk_key !== null || ! $correction->household_id) {
+                return;
+            }
+            $household = Household::withoutGlobalScopes()->with(['caregivers', 'children'])->find($correction->household_id);
+            if ($household) {
+                $correction->forceFill(OdkKeys::forMember($household, $correction->instance_path));
+            }
+        });
     }
 
     public function household(): BelongsTo

@@ -117,7 +117,7 @@ class DataQuery extends Model
     protected $fillable = [
         'fingerprint', 'quality_rule_id', 'rule_code', 'label', 'severity', 'household_id', 'caregiver_id',
         'child_id', 'team_id', 'submission_uuid', 'household_code', 'health_zone_id', 'commune_id', 'village_id',
-        'cluster_id', 'collector_id', 'collection_date', 'variable', 'variable_label', 'instance_path', 'observed_value',
+        'cluster_id', 'collector_id', 'collection_date', 'variable', 'variable_label', 'instance_path', 'odk_key', 'odk_parent_key', 'observed_value',
         'expected', 'message', 'suggestion', 'status', 'closes_as', 'kind', 'assigned_to', 'assigned_by', 'assigned_at', 'due_on',
         'responded_by', 'responded_at', 'supervised_by', 'supervised_at', 'validated_by', 'detected_at', 'last_detected_at',
         'suggested_value', 'suggested_source', 'suggested_note', 'suggested_by', 'suggested_at',

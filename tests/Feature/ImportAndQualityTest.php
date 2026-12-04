@@ -10,7 +10,9 @@ use App\Models\Household;
 use App\Models\ImportBatch;
 use App\Models\QualityRun;
 use App\Models\QueryEvent;
+use App\Models\DataCorrection;
 use App\Services\Import\NormalizedSubmission;
+use App\Services\Import\OdkKeys;
 use App\Services\Import\SubmissionNormalizer;
 use App\Services\Import\SubmissionProcessor;
 use App\Services\Quality\QualityEngine;
@@ -169,6 +171,54 @@ class ImportAndQualityTest extends TestCase
         $this->assertSame($before->content_hash, $after->content_hash);
         $this->assertEquals($before->updated_at, $after->updated_at);
         $this->assertSame('uuid:hh-1/section2/cg[1]', Child::firstOrFail()->odk_parent_key);
+    }
+
+    public function test_queries_and_corrections_carry_key_and_parent_key(): void
+    {
+        $this->import($this->odkExport('2025-02-20')); // Penta2 avant Penta1 : query sur l'enfant
+        app(QualityEngine::class)->run('test');
+
+        $childKey = 'uuid:hh-1/section2/cg[1]/cg_consent/smc_cov_hh_cg_child_2023[1]';
+        $query = DataQuery::where('rule_code', 'VAC_DOSE_ORDER')->firstOrFail();
+        $this->assertSame($childKey, $query->odk_key);
+        $this->assertSame('uuid:hh-1/section2/cg[1]', $query->odk_parent_key);
+        $householdQuery = DataQuery::whereNull('instance_path')->first();
+        if ($householdQuery) {
+            $this->assertSame('uuid:hh-1', $householdQuery->odk_key);
+            $this->assertNull($householdQuery->odk_parent_key);
+        }
+
+        $household = Household::firstOrFail();
+        $correction = DataCorrection::create([
+            'submission_uuid' => 'uuid:hh-1', 'household_id' => $household->id, 'data_query_id' => $query->id, 'variable' => 'Penta2date',
+            'instance_path' => $query->instance_path, 'source_value' => '2025-02-20', 'old_value' => '2025-02-20', 'new_value' => '2025-03-27',
+            'reason' => 'carnet', 'status' => DataCorrection::STATUS_PROPOSED, 'proposed_at' => now(),
+        ]);
+        $this->assertSame($childKey, $correction->fresh()->odk_key);
+        $this->assertSame('uuid:hh-1/section2/cg[1]', $correction->fresh()->odk_parent_key);
+
+        // Remplissage de l'existant : queries et corrections antérieures.
+        DataQuery::query()->update(['odk_key' => null, 'odk_parent_key' => null]);
+        DataCorrection::query()->update(['odk_key' => null, 'odk_parent_key' => null]);
+        $this->artisan('gavi:odk-keys')->assertSuccessful();
+        $this->assertSame($childKey, $query->fresh()->odk_key);
+        $this->assertSame('uuid:hh-1/section2/cg[1]', $correction->fresh()->odk_parent_key);
+    }
+
+    /** Membres des autres repeats (roster) : KEY lu dans la soumission brute OData. */
+    public function test_roster_member_key_from_odata(): void
+    {
+        $odata = [
+            '__id' => 'uuid:r', '__system' => ['submissionDate' => '2026-10-20T12:00:00.000Z'], 'today' => '2026-10-20', 'household' => 'HH-003',
+            'section2' => ['smc_cov_roster_2023' => [['__id' => 'a', 'member_age' => '30'], ['__id' => 'b', 'member_age' => '4']]],
+        ];
+        (new SubmissionProcessor)->process(app(SubmissionNormalizer::class)->fromOdk($odata));
+        $household = Household::firstOrFail();
+
+        $this->assertSame(['odk_key' => 'uuid:r/section2/smc_cov_roster_2023[2]', 'odk_parent_key' => 'uuid:r'],
+            OdkKeys::forMember($household, 'smc_cov_roster_2023[2]'));
+        $this->assertSame(['odk_key' => 'uuid:r', 'odk_parent_key' => null], OdkKeys::forMember($household, null));
+        $this->assertSame(['odk_key' => null, 'odk_parent_key' => null], OdkKeys::forMember($household, 'smc_cov_roster_2023[9]'));
     }
 
     public function test_reimport_is_idempotent(): void

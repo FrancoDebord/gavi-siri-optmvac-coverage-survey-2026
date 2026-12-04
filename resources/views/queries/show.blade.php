@@ -164,7 +164,7 @@
                         <dt class="col-sm-4">Agent / binôme</dt><dd class="col-sm-8">{{ $query->collector?->name ?? '—' }}{{ $query->collector?->team ? ' · '.$query->collector->team->label() : '' }}</dd>
                         <dt class="col-sm-4">ID ménage</dt><dd class="col-sm-8">{{ $query->household_code ?? '—' }}</dd>
                         <dt class="col-sm-4">Compte ODK</dt><dd class="col-sm-8">{{ $query->household?->submitter ?? '—' }}</dd>
-                        <dt class="col-sm-4">ID soumission</dt><dd class="col-sm-8"><code class="small">{{ $query->submission_uuid }}</code></dd>
+                        <dt class="col-sm-4">KEY du ménage</dt><dd class="col-sm-8 text-break"><code class="small user-select-all">{{ $query->household?->odk_key ?? $query->submission_uuid }}</code></dd>
                         @if ($query->child)
                             <dt class="col-sm-4">Enfant</dt><dd class="col-sm-8">n°{{ $query->child->position }} · {{ $query->child->sex === '1' ? 'fille' : ($query->child->sex === '0' ? 'garçon' : '—') }} · né(e) le {{ $query->child->date_of_birth?->format('d/m/Y') ?? '—' }} · {{ $query->child->age_months ?? '—' }} mois</dd>
                         @endif
@@ -568,6 +568,7 @@
                                     <span><code>{{ $correction->variableLabel() }}</code>{{ $correction->instance_path ? ' · '.\App\Exports\QueriesExport::memberLabel($correction->instance_path) : '' }}</span>
                                     <span class="badge text-bg-{{ \App\Models\DataCorrection::STATUS_COLORS[$correction->status] ?? 'secondary' }} {{ $correction->status === 'remplacee' ? 'border' : '' }}">{{ $correction->statusLabel() }}</span>
                                 </div>
+                                @if ($correction->odk_key)<div class="text-muted text-break">KEY <code class="user-select-all">{{ $correction->odk_key }}</code>@if ($correction->odk_parent_key) · PARENT_KEY <code class="user-select-all">{{ $correction->odk_parent_key }}</code>@endif</div>@endif
                                 <div>{{ $correction->displayValue($correction->old_value) }} <i class="bi bi-arrow-right"></i> <strong>{{ $correction->displayValue($correction->new_value) }}</strong> <span class="text-muted">(ODK : {{ $correction->displayValue($correction->source_value) }})</span></div>
                                 <div class="text-muted">{{ $correction->reasonLabel() }}{{ $correction->source_reference ? ' · '.$correction->source_reference : '' }}{{ $correction->comment ? ' · '.$correction->comment : '' }}</div>
                                 <div class="text-muted">Proposée par {{ $correction->proposer?->name ?? 'Système' }} le {{ $correction->proposed_at->format('d/m/Y H:i') }}@if ($correction->decider) · {{ $correction->status === 'rejetee' ? ($correction->decision_comment === \App\Models\DataCorrection::WITHDRAWN_NOTE ? 'retirée' : 'rejetée') : 'décidée' }} par {{ $correction->decider->name }} le {{ $correction->decided_at?->format('d/m/Y H:i') }}@endif @if ($correction->signed)<span class="badge text-bg-success ms-1"><i class="bi bi-pen me-1"></i>signée</span>@endif</div>

@@ -162,13 +162,13 @@ class DatasetExporter
     /** @return array<string, array{rows: int, description: string}> */
     public function writeRegistry(string $dir): array
     {
-        $handle = $this->open("{$dir}/registre_corrections.csv", ['correction', 'submission_uuid', 'id_menage', 'query', 'variable', 'membre', 'valeur_odk', 'valeur_avant', 'valeur_apres',
+        $handle = $this->open("{$dir}/registre_corrections.csv", ['correction', 'submission_uuid', 'id_menage', 'query', 'variable', 'membre', 'odk_key', 'odk_parent_key', 'valeur_odk', 'valeur_avant', 'valeur_apres',
             'motif', 'reference_source', 'commentaire', 'statut', 'propose_par', 'propose_le', 'decide_par', 'decide_le', 'signature', 'commentaire_decision', 'remplacee_par', 'appliquee_le']);
         $n = 0;
         DataCorrection::with(['household:id,household_code', 'proposer:id,name', 'decider:id,name'])->orderBy('id')->chunk(500, function ($rows) use ($handle, &$n) {
             foreach ($rows as $c) {
                 $this->put($handle, ['C-'.str_pad((string) $c->id, 6, '0', STR_PAD_LEFT), $c->submission_uuid, $c->household?->household_code, $c->data_query_id ? DataQuery::codeFor($c->data_query_id) : null,
-                    $c->variable, $c->instance_path, $c->source_value, $c->old_value, $c->new_value, $c->reasonLabel(), $c->source_reference, $c->comment, $c->statusLabel(),
+                    $c->variable, $c->instance_path, $c->odk_key, $c->odk_parent_key, $c->source_value, $c->old_value, $c->new_value, $c->reasonLabel(), $c->source_reference, $c->comment, $c->statusLabel(),
                     $c->proposer?->name, $c->proposed_at?->toIso8601String(), $c->decider?->name, $c->decided_at?->toIso8601String(), $c->signed ? 'oui' : 'non', $c->decision_comment,
                     $c->superseded_by ? 'C-'.str_pad((string) $c->superseded_by, 6, '0', STR_PAD_LEFT) : null, $c->applied_at?->toIso8601String()]);
                 $n++;
@@ -184,14 +184,14 @@ class DatasetExporter
     {
         $files = [];
         foreach ([QualityRule::KIND_QUERY => 'queries', QualityRule::KIND_OBSERVATION => 'observations_supervision'] as $kind => $name) {
-            $handle = $this->open("{$dir}/{$name}.csv", ['code', 'regle', 'libelle', 'severite', 'statut', 'resolution', 'submission_uuid', 'id_menage', 'variable', 'membre',
+            $handle = $this->open("{$dir}/{$name}.csv", ['code', 'regle', 'libelle', 'severite', 'statut', 'resolution', 'submission_uuid', 'id_menage', 'variable', 'membre', 'odk_key', 'odk_parent_key',
                 'valeur_observee', 'attendu', 'message', 'assignee_a', 'echeance', 'reponse_par', 'reponse_le', 'validee_par', 'detectee_le', 'resolue_le', 'fermee_le', 'fermeture_automatique']);
             $n = 0;
             DataQuery::withoutGlobalScope('kind')->where('kind', $kind)->with(['assignee:id,name', 'responder:id,name', 'validator:id,name'])->orderBy('id')
                 ->chunk(500, function ($rows) use ($handle, &$n) {
                     foreach ($rows as $q) {
                         $this->put($handle, [DataQuery::codeFor($q->id), $q->rule_code, $q->label, $q->severity, DataQuery::STATUSES[$q->status] ?? $q->status, DataQuery::RESOLUTIONS[DataQuery::resolutionOf($q->status)]['label'],
-                            $q->submission_uuid, $q->household_code, $q->variable, $q->instance_path, $q->observed_value, $q->expected, $q->message, $q->assignee?->name, $q->due_on?->toDateString(),
+                            $q->submission_uuid, $q->household_code, $q->variable, $q->instance_path, $q->odk_key, $q->odk_parent_key, $q->observed_value, $q->expected, $q->message, $q->assignee?->name, $q->due_on?->toDateString(),
                             $q->responder?->name, $q->responded_at?->toIso8601String(), $q->validator?->name, $q->detected_at?->toIso8601String(), $q->resolved_at?->toIso8601String(),
                             $q->closed_at?->toIso8601String(), $q->auto_closed ? 'oui' : 'non']);
                         $n++;

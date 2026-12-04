@@ -83,11 +83,13 @@ class TeamFieldWorkTest extends TestCase
         $account = User::where('team_id', $this->team->id)->firstOrFail();
         $account->update(['must_change_password' => false]);
         $query = DataQuery::where('rule_code', 'PHOTO_CHECK')->firstOrFail();
+        $this->assertSame('uuid:1', $query->odk_key);
+        $this->assertNull($query->odk_parent_key);
 
         $this->actingAs($account)->get(route('team.queries'))->assertOk()
             ->assertSee('Saisi :')->assertSee('1 – Visite 1')->assertSee('Photo :')->assertSee('2 – Visite 2');
         $this->actingAs($account)->get(route('queries.show', $query))->assertOk()
-            ->assertSee('Valeur saisie (ODK)')->assertSee('Valeur suggérée')->assertSee('lue sur la photo')->assertSee('URI de la soumission')->assertSee('uuid:1')
+            ->assertSee('Valeur saisie (ODK)')->assertSee('Valeur suggérée')->assertSee('lue sur la photo')->assertSee('KEY :')->assertSee('uuid:1')
             ->assertSee('Valeur lue sur la photo.')
             // Valeurs de la soumission transmises pour « corriger une autre question » : [actuelle, ODK].
             ->assertSee('"visit_num":["1","1"]', false);
