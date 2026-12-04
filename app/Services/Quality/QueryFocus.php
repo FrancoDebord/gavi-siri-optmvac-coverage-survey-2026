@@ -74,6 +74,7 @@ final class QueryFocus
             'variable' => $query->variable,
             'member' => $query->instance_path ? QueriesExport::memberLabel($query->instance_path) : null,
             // Identifiants ODK Central de l'élément concerné (ménage ou membre), tels que dans les exports CSV de Central.
+            'household_key' => $household?->odk_key ?: $query->submission_uuid,
             'key' => $query->odk_key,
             'parent_key' => $query->odk_parent_key,
             'submission' => $query->submission_uuid,

@@ -81,9 +81,10 @@ export default function queriesListPage() {
             { data: 'variable', render: (v, t, row) => `<code>${escapeHtml(v ?? '—')}</code>${row.instance ? `<div class="small text-muted">${escapeHtml(row.instance)}</div>` : ''}` },
             {
                 data: 'household_code',
-                // Identifiants ODK Central de l'élément concerné : KEY, puis PARENT_KEY (absent pour une query sur le ménage).
+                // Identifiants ODK Central : KEY du ménage, puis KEY de l'élément concerné et son PARENT_KEY (absent pour le ménage).
                 render: (v, t, row) => `<a href="${row.household_url}">${escapeHtml(v ?? '—')}</a>
-                    ${row.odk_key ? `<div class="small text-break mt-1"><span class="fw-semibold">KEY</span> <code>${escapeHtml(row.odk_key)}</code></div>` : ''}
+                    ${row.household_key ? `<div class="small text-break mt-1"><span class="fw-semibold">KEY du ménage</span> <code>${escapeHtml(row.household_key)}</code></div>` : ''}
+                    ${row.odk_key ? `<div class="small text-break"><span class="fw-semibold">KEY</span> <code>${escapeHtml(row.odk_key)}</code></div>` : ''}
                     ${row.odk_parent_key ? `<div class="small text-break"><span class="fw-semibold">PARENT_KEY</span> <code>${escapeHtml(row.odk_parent_key)}</code></div>` : ''}`,
             },
             { data: 'zone' },

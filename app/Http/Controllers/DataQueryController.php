@@ -161,11 +161,12 @@ class DataQueryController extends Controller
 
         $column = self::SORTABLE[$request->input('order_column')] ?? 'data_queries.collection_date';
         $direction = $request->input('order_dir') === 'asc' ? 'asc' : 'desc';
-        $rows = $query->orderBy($column, $direction)->orderByDesc('data_queries.id')
+        $rows = $query->leftJoin('households as hh', 'hh.id', '=', 'data_queries.household_id')
+            ->orderBy($column, $direction)->orderByDesc('data_queries.id')
             ->offset(max(0, $request->integer('start')))
             ->limit(min(100, max(1, $request->integer('length', 25))))
             ->get([
-                'data_queries.*', 'health_zones.name as zone', 'communes.name as commune', 'villages.name as village',
+                'data_queries.*', 'hh.odk_key as household_key', 'health_zones.name as zone', 'communes.name as commune', 'villages.name as village',
                 'clusters.name as cluster', 'collectors.name as collector', 'assignees.name as assignee', 'reviewers.name as reviewer',
             ]);
 
@@ -198,6 +199,7 @@ class DataQueryController extends Controller
                 'household_url' => $q->household_id ? route('households.show', $q->household_id) : '#',
                 'variable' => $q->variable,
                 'instance' => $q->instance_path,
+                'household_key' => $q->household_key ?: $q->submission_uuid,
                 'odk_key' => $q->odk_key,
                 'odk_parent_key' => $q->odk_parent_key,
                 'message' => $q->message,

@@ -2,6 +2,7 @@
 @if ($compact ?? false)
     <div class="small mt-1 d-flex flex-wrap gap-2 align-items-center">
         @if ($focus['member'])<span class="text-muted"><i class="bi bi-person me-1"></i>{{ $focus['member'] }}</span>@endif
+        @if ($focus['household_key'])<span class="text-muted text-break w-100"><span class="fw-semibold">KEY du ménage</span> <code class="small user-select-all">{{ $focus['household_key'] }}</code></span>@endif
         @if ($focus['key'])<span class="text-muted text-break w-100"><span class="fw-semibold">KEY</span> <code class="small user-select-all">{{ $focus['key'] }}</code></span>@endif
         @if ($focus['parent_key'])<span class="text-muted text-break w-100"><span class="fw-semibold">PARENT_KEY</span> <code class="small user-select-all">{{ $focus['parent_key'] }}</code></span>@endif
         @if ($focus['variable'])
@@ -25,6 +26,8 @@
                     {{ $focus['member'] ?? 'Ménage' }} · ménage <strong>{{ $query->household_code ?? '—' }}</strong>
                     <div class="small">Compte ODK : @if ($focus['submitter'])<code class="user-select-all">{{ $focus['submitter'] }}</code>@else<span class="text-muted">non renseigné</span>@endif</div>
                 </dd>
+                <dt class="col-sm-4">KEY du ménage</dt>
+                <dd class="col-sm-8 text-break">@if ($focus['household_key'])<code class="user-select-all">{{ $focus['household_key'] }}</code>@else<span class="text-muted">non renseigné</span>@endif</dd>
                 <dt class="col-sm-4">KEY</dt>
                 <dd class="col-sm-8 text-break">@if ($focus['key'])<code class="user-select-all">{{ $focus['key'] }}</code>@else<span class="text-muted">non renseigné</span>@endif</dd>
                 <dt class="col-sm-4">PARENT_KEY</dt>
