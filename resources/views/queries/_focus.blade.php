@@ -2,7 +2,8 @@
 @if ($compact ?? false)
     <div class="small mt-1 d-flex flex-wrap gap-2 align-items-center">
         @if ($focus['member'])<span class="text-muted"><i class="bi bi-person me-1"></i>{{ $focus['member'] }}</span>@endif
-        @if ($focus['key'])<span class="text-muted text-break">KEY <code class="small user-select-all">{{ $focus['key'] }}</code></span>@endif
+        @if ($focus['key'])<span class="text-muted text-break w-100"><span class="fw-semibold">KEY</span> <code class="small user-select-all">{{ $focus['key'] }}</code></span>@endif
+        @if ($focus['parent_key'])<span class="text-muted text-break w-100"><span class="fw-semibold">PARENT_KEY</span> <code class="small user-select-all">{{ $focus['parent_key'] }}</code></span>@endif
         @if ($focus['variable'])
             <span>{{ $focus['whole_household'] ? 'Lu' : 'Saisi' }} : <span class="badge text-bg-danger-subtle text-danger-emphasis border text-wrap text-start">{{ $focus['raw'] ?? '(vide)' }}</span></span>
             @if ($focus['has_suggestion'])<span><i class="bi bi-arrow-right"></i> {{ $focus['is_ai'] ? 'IA' : ($focus['is_rule'] ? 'Proposé' : 'Photo') }} : <span class="badge {{ $focus['is_ai'] ? 'text-bg-info-subtle text-info-emphasis' : 'text-bg-success-subtle text-success-emphasis' }} border">{{ $focus['suggested'] }}</span></span>@endif
@@ -22,10 +23,12 @@
                 <dt class="col-sm-4">Concerne</dt>
                 <dd class="col-sm-8">
                     {{ $focus['member'] ?? 'Ménage' }} · ménage <strong>{{ $query->household_code ?? '—' }}</strong>
-                    <div class="small text-break">KEY : @if ($focus['key'])<code class="user-select-all">{{ $focus['key'] }}</code>@else<span class="text-muted">non renseigné</span>@endif</div>
-                    @if ($focus['parent_key'])<div class="small text-break">PARENT_KEY : <code class="user-select-all">{{ $focus['parent_key'] }}</code></div>@endif
                     <div class="small">Compte ODK : @if ($focus['submitter'])<code class="user-select-all">{{ $focus['submitter'] }}</code>@else<span class="text-muted">non renseigné</span>@endif</div>
                 </dd>
+                <dt class="col-sm-4">KEY</dt>
+                <dd class="col-sm-8 text-break">@if ($focus['key'])<code class="user-select-all">{{ $focus['key'] }}</code>@else<span class="text-muted">non renseigné</span>@endif</dd>
+                <dt class="col-sm-4">PARENT_KEY</dt>
+                <dd class="col-sm-8 text-break">@if ($focus['parent_key'])<code class="user-select-all">{{ $focus['parent_key'] }}</code>@else<span class="text-muted">— (query sur le ménage : pas de parent)</span>@endif</dd>
                 @if ($focus['variable'])
                     <dt class="col-sm-4">{{ $focus['whole_household'] ? 'Valeurs lues (ODK)' : 'Valeur saisie (ODK)' }}</dt>
                     <dd class="col-sm-8">

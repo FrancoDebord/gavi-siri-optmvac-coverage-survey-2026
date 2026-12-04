@@ -79,7 +79,13 @@ export default function queriesListPage() {
                     ${row.suggestion ? `<div class="small text-muted text-truncate-2" title="${escapeHtml(row.suggestion)}"><i class="bi bi-lightbulb me-1"></i>${escapeHtml(row.suggestion)}</div>` : ''}`,
             },
             { data: 'variable', render: (v, t, row) => `<code>${escapeHtml(v ?? '—')}</code>${row.instance ? `<div class="small text-muted">${escapeHtml(row.instance)}</div>` : ''}` },
-            { data: 'household_code', render: (v, t, row) => `<a href="${row.household_url}">${escapeHtml(v ?? '—')}</a>` },
+            {
+                data: 'household_code',
+                // Identifiants ODK Central de l'élément concerné : KEY, puis PARENT_KEY (absent pour une query sur le ménage).
+                render: (v, t, row) => `<a href="${row.household_url}">${escapeHtml(v ?? '—')}</a>
+                    ${row.odk_key ? `<div class="small text-break mt-1"><span class="fw-semibold">KEY</span> <code>${escapeHtml(row.odk_key)}</code></div>` : ''}
+                    ${row.odk_parent_key ? `<div class="small text-break"><span class="fw-semibold">PARENT_KEY</span> <code>${escapeHtml(row.odk_parent_key)}</code></div>` : ''}`,
+            },
             { data: 'zone' },
             { data: 'commune' },
             { data: 'village' },

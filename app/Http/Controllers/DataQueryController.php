@@ -130,7 +130,7 @@ class DataQueryController extends Controller
                 if (($id = DataQuery::idFromCode($search)) !== null) {
                     $q->orWhere('data_queries.id', $id);
                 }
-                foreach (['data_queries.household_code', 'data_queries.variable', 'data_queries.label', 'data_queries.message', 'data_queries.rule_code', 'data_queries.observed_value', 'collectors.name', 'villages.name', 'data_queries.submission_uuid'] as $column) {
+                foreach (['data_queries.household_code', 'data_queries.variable', 'data_queries.label', 'data_queries.message', 'data_queries.rule_code', 'data_queries.observed_value', 'collectors.name', 'villages.name', 'data_queries.submission_uuid', 'data_queries.odk_key', 'data_queries.odk_parent_key'] as $column) {
                     $q->orWhere($column, 'like', '%'.$search.'%');
                 }
             });
@@ -198,6 +198,8 @@ class DataQueryController extends Controller
                 'household_url' => $q->household_id ? route('households.show', $q->household_id) : '#',
                 'variable' => $q->variable,
                 'instance' => $q->instance_path,
+                'odk_key' => $q->odk_key,
+                'odk_parent_key' => $q->odk_parent_key,
                 'message' => $q->message,
                 'observed' => $q->observed_value,
                 'rule_code' => $q->rule_code,

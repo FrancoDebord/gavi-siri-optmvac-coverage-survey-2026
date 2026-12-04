@@ -89,7 +89,7 @@ class TeamFieldWorkTest extends TestCase
         $this->actingAs($account)->get(route('team.queries'))->assertOk()
             ->assertSee('Saisi :')->assertSee('1 – Visite 1')->assertSee('Photo :')->assertSee('2 – Visite 2');
         $this->actingAs($account)->get(route('queries.show', $query))->assertOk()
-            ->assertSee('Valeur saisie (ODK)')->assertSee('Valeur suggérée')->assertSee('lue sur la photo')->assertSee('KEY :')->assertSee('uuid:1')
+            ->assertSee('Valeur saisie (ODK)')->assertSee('Valeur suggérée')->assertSee('lue sur la photo')->assertSee('PARENT_KEY')->assertSee('query sur le ménage : pas de parent')->assertSee('uuid:1')
             ->assertSee('Valeur lue sur la photo.')
             // Valeurs de la soumission transmises pour « corriger une autre question » : [actuelle, ODK].
             ->assertSee('"visit_num":["1","1"]', false);
