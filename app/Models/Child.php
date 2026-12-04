@@ -13,7 +13,7 @@ class Child extends Model
     protected $table = 'children';
 
     protected $fillable = [
-        'household_id', 'caregiver_id', 'position', 'repeat_key', 'sex', 'date_of_birth',
+        'household_id', 'caregiver_id', 'position', 'repeat_key', 'odk_key', 'odk_parent_key', 'sex', 'date_of_birth',
         'age_months', 'eligible', 'card_seen', 'data',
     ];
 

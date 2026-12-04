@@ -55,6 +55,9 @@ class SubmissionProcessor
 
     private ?bool $frozen = null;
 
+    /** @var array<string, array{key: string, parent_key: string}> KEY / PARENT_KEY ODK des rosters de la soumission en cours */
+    private array $keys = [];
+
     public function __construct(?Dictionary $dictionary = null)
     {
         $this->dictionary = $dictionary ?? Dictionary::current();
@@ -164,6 +167,9 @@ class SubmissionProcessor
         $status = $get('statut_menage');
 
         return [
+            // KEY ODK (stable) et instanceID de la version courante (change à chaque modification sur Central).
+            'odk_key' => OdkKeys::root($s->raw, $s->uuid),
+            'instance_id' => OdkKeys::instanceId($s->raw),
             'form_version_id' => $this->formVersions[(string) $s->formVersion] ?? $this->dictionary->formVersion?->id,
             'form_version' => $s->formVersion,
             'review_state' => $s->reviewState,
@@ -242,6 +248,7 @@ class SubmissionProcessor
         $childRepeat = Map::var('repeat_enfants');
         $range = $this->ageRange($s->data);
         $interviewDate = $household->interview_date ? CarbonImmutable::parse($household->interview_date) : null;
+        $this->keys = OdkKeys::index($s->raw, $household->odk_key ?? $s->uuid);
 
         $caregivers = $caregiverRepeat ? NormalizedSubmission::findRepeat($s->repeats, $caregiverRepeat) : [];
         foreach ($caregivers as $i => $instance) {
@@ -250,6 +257,8 @@ class SubmissionProcessor
                 'household_id' => $household->id,
                 'position' => $i + 1,
                 'repeat_key' => $instance['key'],
+                'odk_key' => $this->keys[$instance['key'] ?? '']['key'] ?? null,
+                'odk_parent_key' => $this->keys[$instance['key'] ?? '']['parent_key'] ?? null,
                 'consented' => (string) ($cd[Map::var('consentement_caregiver')] ?? '') === Map::value('consentement_caregiver', '1'),
                 'initials' => $cd[Map::var('caregiver_initiales')] ?? null,
                 'sex' => $cd[Map::var('caregiver_sexe')] ?? null,
@@ -282,6 +291,8 @@ class SubmissionProcessor
             'caregiver_id' => $caregiverId,
             'position' => $position,
             'repeat_key' => $instance['key'],
+            'odk_key' => $this->keys[$instance['key'] ?? '']['key'] ?? null,
+            'odk_parent_key' => $this->keys[$instance['key'] ?? '']['parent_key'] ?? null,
             'sex' => $cd[Map::var('enfant_sexe')] ?? null,
             'date_of_birth' => $dob,
             'age_months' => $age,

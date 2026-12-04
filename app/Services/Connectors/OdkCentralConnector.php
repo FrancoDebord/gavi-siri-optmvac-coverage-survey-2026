@@ -103,6 +103,29 @@ class OdkCentralConnector extends BaseConnector
         return $parts['scheme'].'://'.$parts['host'].(isset($parts['port']) ? ':'.$parts['port'] : '');
     }
 
+    /**
+     * Toutes les soumissions présentes sur Central (hors supprimées), avec l'identifiant logique (KEY) et
+     * l'instanceID / instanceName de la version courante.
+     *
+     * @return list<array{key: string, instance_id: ?string, instance_name: ?string, created_at: ?string, updated_at: ?string, review_state: ?string}>
+     */
+    public function submissionList(): array
+    {
+        $response = $this->authed('get', $this->formPath().'/submissions', [], ['X-Extended-Metadata' => 'true']);
+        if (! $response->successful()) {
+            $this->fail($response, 'Liste des soumissions');
+        }
+
+        return array_map(fn (array $s) => [
+            'key' => (string) $s['instanceId'],
+            'instance_id' => $s['currentVersion']['instanceId'] ?? null,
+            'instance_name' => $s['currentVersion']['instanceName'] ?? null,
+            'created_at' => $s['createdAt'] ?? null,
+            'updated_at' => $s['updatedAt'] ?? null,
+            'review_state' => $s['reviewState'] ?? null,
+        ], $response->json() ?? []);
+    }
+
     /** Contenu d'une pièce jointe (photo) d'une soumission. */
     public function attachment(string $instanceId, string $filename): string
     {

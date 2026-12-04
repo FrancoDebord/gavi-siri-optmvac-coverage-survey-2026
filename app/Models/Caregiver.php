@@ -11,7 +11,7 @@ class Caregiver extends Model
 {
     use HasFactory;
 
-    protected $fillable = ['household_id', 'position', 'repeat_key', 'consented', 'initials', 'sex', 'age_years', 'data'];
+    protected $fillable = ['household_id', 'position', 'repeat_key', 'odk_key', 'odk_parent_key','consented', 'initials', 'sex', 'age_years', 'data'];
 
     protected function casts(): array
     {

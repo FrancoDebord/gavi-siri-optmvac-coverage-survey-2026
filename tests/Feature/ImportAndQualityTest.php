@@ -11,6 +11,7 @@ use App\Models\ImportBatch;
 use App\Models\QualityRun;
 use App\Models\QueryEvent;
 use App\Services\Import\NormalizedSubmission;
+use App\Services\Import\SubmissionNormalizer;
 use App\Services\Import\SubmissionProcessor;
 use App\Services\Quality\QualityEngine;
 use App\Services\Quality\QueryWorkflow;
@@ -100,6 +101,74 @@ class ImportAndQualityTest extends TestCase
         $this->assertSame(21, $child->age_months);
         $this->assertTrue($child->eligible);
         $this->assertTrue($child->card_seen);
+    }
+
+    public function test_odk_csv_import_keeps_key_and_parent_key(): void
+    {
+        $this->import($this->odkExport());
+
+        $household = Household::firstOrFail();
+        $this->assertSame('uuid:hh-1', $household->odk_key);
+        $this->assertSame('uuid:hh-1', $household->instance_id);
+        $caregiver = Caregiver::firstOrFail();
+        $this->assertSame('uuid:hh-1/section2/cg[1]', $caregiver->odk_key);
+        $this->assertSame('uuid:hh-1', $caregiver->odk_parent_key);
+        $child = Child::firstOrFail();
+        $this->assertSame('uuid:hh-1/section2/cg[1]/cg_consent/smc_cov_hh_cg_child_2023[1]', $child->odk_key);
+        $this->assertSame('uuid:hh-1/section2/cg[1]', $child->odk_parent_key);
+    }
+
+    /** Synchro OData : KEY reconstitués au format des exports, à partir de l'__id stable (pas de l'instanceID modifié). */
+    public function test_odata_submission_gets_export_style_keys(): void
+    {
+        $odata = [
+            '__id' => 'uuid:orig', 'meta' => ['instanceID' => 'uuid:edited', 'instanceName' => '1-5-X'],
+            '__system' => ['submissionDate' => '2026-10-20T12:00:00.000Z', 'reviewState' => 'edited'],
+            'today' => '2026-10-20', 'household' => 'HH-002', 'visit_num' => '1', 'household_survey_status' => '0',
+            'section2' => [
+                'smc_cov_roster_2023' => [['__id' => 'r1', 'member_age' => '30']],
+                'cg' => [
+                    ['__id' => 'cg1', 'participation_agreed' => '1', 'cg_consent' => ['firstname' => 'AB', 'smc_cov_hh_cg_child_2023' => [
+                        ['__id' => 'c1', 'child_sex' => '1'], ['__id' => 'c2', 'child_sex' => '2'],
+                    ]]],
+                    ['__id' => 'cg2', 'participation_agreed' => '1', 'cg_consent' => ['firstname' => 'CD', 'smc_cov_hh_cg_child_2023' => [
+                        ['__id' => 'c3', 'child_sex' => '1'],
+                    ]]],
+                ],
+            ],
+        ];
+        (new SubmissionProcessor)->process(app(SubmissionNormalizer::class)->fromOdk($odata), ['source_type' => 'odk_central']);
+
+        $household = Household::firstOrFail();
+        $this->assertSame('uuid:orig', $household->submission_uuid);
+        $this->assertSame('uuid:orig', $household->odk_key);
+        $this->assertSame('uuid:edited', $household->instance_id);
+        $this->assertSame(
+            ['uuid:orig/section2/cg[1]' => 'uuid:orig', 'uuid:orig/section2/cg[2]' => 'uuid:orig'],
+            Caregiver::orderBy('position')->pluck('odk_parent_key', 'odk_key')->all(),
+        );
+        $this->assertSame([
+            'uuid:orig/section2/cg[1]/cg_consent/smc_cov_hh_cg_child_2023[1]' => 'uuid:orig/section2/cg[1]',
+            'uuid:orig/section2/cg[1]/cg_consent/smc_cov_hh_cg_child_2023[2]' => 'uuid:orig/section2/cg[1]',
+            'uuid:orig/section2/cg[2]/cg_consent/smc_cov_hh_cg_child_2023[1]' => 'uuid:orig/section2/cg[2]',
+        ], Child::orderBy('id')->pluck('odk_parent_key', 'odk_key')->all());
+    }
+
+    public function test_backfill_fills_keys_without_touching_content(): void
+    {
+        $this->import($this->odkExport());
+        $before = Household::firstOrFail();
+        Household::query()->update(['odk_key' => null, 'instance_id' => null]);
+        Caregiver::query()->update(['odk_key' => null, 'odk_parent_key' => null]);
+        Child::query()->update(['odk_key' => null, 'odk_parent_key' => null]);
+
+        $this->artisan('gavi:odk-keys')->assertSuccessful();
+
+        $after = Household::firstOrFail();
+        $this->assertSame('uuid:hh-1', $after->odk_key);
+        $this->assertSame($before->content_hash, $after->content_hash);
+        $this->assertEquals($before->updated_at, $after->updated_at);
+        $this->assertSame('uuid:hh-1/section2/cg[1]', Child::firstOrFail()->odk_parent_key);
     }
 
     public function test_reimport_is_idempotent(): void
