@@ -106,7 +106,8 @@ class CleanDataTest extends TestCase
 
         // Registre et fiche ménage.
         $this->actingAs($this->manager)->get(route('corrections.index'))->assertOk()->assertSee('current_location')->assertSee('En conflit avec la source');
-        $this->actingAs($this->manager)->get(route('households.show', $household))->assertOk()->assertSee('Corrections (1)');
+        $this->actingAs($this->manager)->get(route('households.show', $household))->assertOk()->assertSee('Corrections (1)')
+            ->assertSee('KEY du ménage')->assertSee('KEY : uuid:1');
         $supervisor = User::factory()->create();
         $supervisor->assignRole(User::ROLE_SUPERVISOR);
         $this->actingAs($supervisor)->get(route('corrections.index'))->assertRedirect();

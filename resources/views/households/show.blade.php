@@ -12,7 +12,7 @@
     };
 @endphp
 <x-layouts.app :title="'Ménage '.$household->household_code" page="household">
-    <x-page-header :title="'Ménage '.($household->household_code ?? '—')" :subtitle="$household->submission_uuid">
+    <x-page-header :title="'Ménage '.($household->household_code ?? '—')" :subtitle="'KEY : '.($household->odk_key ?? $household->submission_uuid)">
         <a href="{{ url()->previous() }}" class="btn btn-sm btn-light"><i class="bi bi-arrow-left me-1"></i>Retour</a>
     </x-page-header>
 
@@ -22,6 +22,10 @@
                 <div class="card-header">Visite</div>
                 <div class="card-body">
                     <dl class="row small mb-0">
+                        <dt class="col-12">KEY du ménage</dt><dd class="col-12 text-break"><code class="user-select-all">{{ $household->odk_key ?? $household->submission_uuid }}</code></dd>
+                        @if ($household->instance_id && $household->instance_id !== ($household->odk_key ?? $household->submission_uuid))
+                            <dt class="col-12">instanceID de la version courante <span class="fw-normal text-muted">(soumission modifiée sur ODK Central)</span></dt><dd class="col-12 text-break"><code class="user-select-all">{{ $household->instance_id }}</code></dd>
+                        @endif
                         <dt class="col-6">Date d'interview</dt><dd class="col-6">{{ $household->interview_date?->format('d/m/Y') ?? '—' }}</dd>
                         <dt class="col-6">Début / fin</dt><dd class="col-6">{{ $household->started_at?->format('H:i') ?? '—' }} – {{ $household->ended_at?->format('H:i') ?? '—' }}</dd>
                         <dt class="col-6">Durée</dt><dd class="col-6">{{ $household->duration_minutes !== null ? $household->duration_minutes.' min' : '—' }}</dd>
@@ -45,6 +49,8 @@
                         <a href="{{ route('queries.show', $query) }}" class="list-group-item list-group-item-action small">
                             <div class="d-flex justify-content-between"><span><strong>{{ $query->code }}</strong> <x-rule-badge :code="$query->rule_code" /> <code>{{ $query->variable }}</code></span><span><x-severity-badge :severity="$query->severity" /> <x-status-badge :status="$query->status" /></span></div>
                             <div class="text-truncate-2">{{ $query->message }}</div>
+                            @if ($query->odk_key)<div class="text-muted text-break"><span class="fw-semibold">KEY</span> <code>{{ $query->odk_key }}</code></div>@endif
+                            @if ($query->odk_parent_key)<div class="text-muted text-break"><span class="fw-semibold">PARENT_KEY</span> <code>{{ $query->odk_parent_key }}</code></div>@endif
                         </a>
                     @empty
                         <div class="list-group-item small text-muted">Aucune query.</div>
@@ -79,6 +85,8 @@
                                     <span class="badge text-bg-{{ \App\Models\DataCorrection::STATUS_COLORS[$correction->status] ?? 'secondary' }} {{ $correction->status === 'remplacee' ? 'border' : '' }}">{{ $correction->statusLabel() }}</span>
                                 </div>
                                 @if ($correction->instance_path)<div class="text-muted">{{ \App\Exports\QueriesExport::memberLabel($correction->instance_path) }}</div>@endif
+                                @if ($correction->odk_key)<div class="text-muted text-break"><span class="fw-semibold">KEY</span> <code>{{ $correction->odk_key }}</code></div>@endif
+                                @if ($correction->odk_parent_key)<div class="text-muted text-break"><span class="fw-semibold">PARENT_KEY</span> <code>{{ $correction->odk_parent_key }}</code></div>@endif
                                 <div>{{ $correction->displayValue($correction->old_value) }} <i class="bi bi-arrow-right"></i> <strong>{{ $correction->displayValue($correction->new_value) }}</strong></div>
                                 <div class="text-muted">ODK : {{ $correction->displayValue($correction->source_value) }} · {{ $correction->proposed_at->format('d/m/Y') }}@if ($correction->data_query_id) · <a href="{{ route('queries.show', $correction->data_query_id) }}">{{ \App\Models\DataQuery::codeFor($correction->data_query_id) }}</a>@endif</div>
                             </li>
@@ -126,12 +134,16 @@
                         <span class="badge {{ $caregiver->consented ? 'text-bg-success' : 'text-bg-secondary' }}">{{ $caregiver->consented ? 'Participe' : 'Ne participe pas' }}</span>
                     </div>
                     <div class="card-body">
+                        <div class="small text-break"><span class="fw-semibold">KEY</span> <code class="user-select-all">{{ $caregiver->odk_key ?? '—' }}</code></div>
+                        <div class="small text-break mb-3"><span class="fw-semibold">PARENT_KEY</span> <code class="user-select-all">{{ $caregiver->odk_parent_key ?? '—' }}</code></div>
                         @forelse ($caregiver->children as $child)
                             <details class="mb-2">
                                 <summary class="small">
                                     Enfant n°{{ $child->position }} · {{ $child->sex === '1' ? 'fille' : 'garçon' }} · {{ $child->date_of_birth?->format('d/m/Y') ?? 'DDN inconnue' }} · {{ $child->age_months ?? '—' }} mois
                                     @if ($child->eligible)<span class="badge text-bg-warning">éligible</span>@endif
                                     @if ($child->card_seen)<span class="badge text-bg-dark">carnet vu</span>@endif
+                                    <div class="ms-3 text-muted text-break"><span class="fw-semibold">KEY</span> <code class="user-select-all">{{ $child->odk_key ?? '—' }}</code></div>
+                                    <div class="ms-3 text-muted text-break"><span class="fw-semibold">PARENT_KEY</span> <code class="user-select-all">{{ $child->odk_parent_key ?? '—' }}</code></div>
                                 </summary>
                                 <table class="table table-sm small mt-2">
                                     @foreach ($child->data as $name => $value)
