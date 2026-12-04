@@ -225,7 +225,7 @@ class DataExportTest extends TestCase
         $response = $this->actingAs($this->manager)->get(route('corrections.export'))->assertOk()->assertDownload();
         $rows = IOFactory::load($response->baseResponse->getFile()->getPathname())->getActiveSheet()->toArray();
         $header = $rows[0];
-        $this->assertSame(['Valeur ODK', 'Libellé ODK', 'Avant', 'Libellé avant', 'Après', 'Libellé après'], array_slice($header, 6, 6));
+        $this->assertSame(['KEY', 'PARENT_KEY', 'Valeur ODK', 'Libellé ODK', 'Avant', 'Libellé avant', 'Après', 'Libellé après'], array_slice($header, 6, 8));
         $village = collect(array_slice($rows, 1))->first(fn ($row) => $row[array_search('Après', $header, true)] === '1');
         $this->assertSame($from->name, $village[array_search('Libellé ODK', $header, true)]);
         $this->assertSame($to->name, $village[array_search('Libellé après', $header, true)]);
