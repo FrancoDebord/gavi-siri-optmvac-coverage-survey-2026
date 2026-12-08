@@ -32,6 +32,7 @@ class DataExportController extends Controller
             // Copie SQL : mot de passe de chiffrement (12 caractères minimum) et mot de passe du compte (signature).
             'zip_password' => ['required_if:type,'.DataExport::TYPE_SQL, 'nullable', 'string', 'min:12', 'max:128', 'confirmed'],
             'account_password' => ['required_if:type,'.DataExport::TYPE_SQL, 'nullable', 'string'],
+            'group_paths' => ['nullable', 'boolean'],
         ], [], ['zip_password' => 'mot de passe de chiffrement', 'account_password' => 'mot de passe du compte']);
 
         if ($data['type'] === DataExport::TYPE_SQL && ! Hash::check((string) $data['account_password'], $request->user()->password)) {
@@ -41,8 +42,9 @@ class DataExportController extends Controller
             return back()->withErrors(['type' => 'Un export de ce type est déjà en cours de génération.']);
         }
 
-        $export = DataExport::create(['type' => $data['type'], 'status' => DataExport::STATUS_PENDING, 'requested_by' => $request->user()->id]);
-        AuditLog::record('export.base_demande', $export, ['type' => $export->type]);
+        $options = DataExport::hasBase($data['type']) ? ['group_paths' => $request->boolean('group_paths')] : null;
+        $export = DataExport::create(['type' => $data['type'], 'options' => $options, 'status' => DataExport::STATUS_PENDING, 'requested_by' => $request->user()->id]);
+        AuditLog::record('export.base_demande', $export, ['type' => $export->type] + ($options ?? []));
         BuildDataExportJob::dispatch($export->id, $data['type'] === DataExport::TYPE_SQL ? $data['zip_password'] : null);
 
         return redirect()->route('exports.index')->with('success', $export->typeLabel().' : génération lancée. Le fichier apparaîtra dans la liste.');

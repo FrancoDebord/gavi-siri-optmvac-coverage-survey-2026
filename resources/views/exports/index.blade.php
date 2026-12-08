@@ -7,8 +7,8 @@
 
     <div class="row g-3 mb-3">
         @foreach ([
-            \App\Models\DataExport::TYPE_RAW => ['database', 'Chaque soumission telle que reçue d\'ODK, y compris les soumissions exclues. Une table CSV par niveau : ménages, caregivers, enfants, autres repeats.'],
-            \App\Models\DataExport::TYPE_CLEAN => ['database-check', 'Source + corrections validées, doublons exclus. Mêmes tables que la base brute, avec le registre des corrections.'],
+            \App\Models\DataExport::TYPE_RAW => ['database', 'Chaque soumission telle que reçue d\'ODK, y compris les soumissions exclues. Format identique à l\'export CSV d\'ODK Central : une table par niveau (ménages, puis chaque repeat), toutes les variables du dictionnaire.'],
+            \App\Models\DataExport::TYPE_CLEAN => ['database-check', 'Source + corrections validées, doublons exclus. Même format ODK Central que la base brute, avec le registre des corrections.'],
             \App\Models\DataExport::TYPE_ARCHIVE => ['archive', 'Base brute, base nettoyée, registre des corrections, queries et historique, observations, dictionnaire : le paquet à archiver.'],
         ] as $type => [$icon, $text])
             <div class="col-md-4">
@@ -17,7 +17,11 @@
                     <input type="hidden" name="type" value="{{ $type }}">
                     <div class="card-body">
                         <h2 class="h6"><i class="bi bi-{{ $icon }} me-1"></i>{{ \App\Models\DataExport::TYPES[$type] }}</h2>
-                        <p class="small text-muted mb-0">{{ $text }}</p>
+                        <p class="small text-muted">{{ $text }}</p>
+                        <div class="form-check small mb-0">
+                            <input class="form-check-input" type="checkbox" name="group_paths" value="1" id="group_paths_{{ $type }}">
+                            <label class="form-check-label" for="group_paths_{{ $type }}">Garder les noms de groupes dans les colonnes <span class="text-muted">(ex. section2-cg-cg_consent-firstname au lieu de firstname)</span></label>
+                        </div>
                     </div>
                     <div class="card-footer bg-transparent"><button class="btn btn-sm btn-primary w-100"><i class="bi bi-gear-wide-connected me-1"></i>Générer</button></div>
                 </form>
@@ -59,7 +63,7 @@
                 @forelse ($exports as $export)
                     <tr>
                         <td class="text-muted">EXP-{{ str_pad((string) $export->id, 6, '0', STR_PAD_LEFT) }}</td>
-                        <td>{{ $export->typeLabel() }}</td>
+                        <td>{{ $export->typeLabel() }}@if (\App\Models\DataExport::hasBase($export->type))<div class="text-muted">{{ $export->groupPaths() ? 'Avec noms de groupes' : 'Sans noms de groupes' }}</div>@endif</td>
                         <td class="text-nowrap">{{ $export->requester?->name ?? '—' }}<div class="text-muted">{{ $export->created_at->format('d/m/Y H:i') }}</div></td>
                         <td>
                             <span class="badge text-bg-{{ $export->statusColor() }}">{{ $export->statusLabel() }}</span>

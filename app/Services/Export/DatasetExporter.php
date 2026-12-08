@@ -11,15 +11,17 @@ use App\Services\Cleaning\CorrectionApplier;
 use App\Services\Cleaning\SourceSnapshot;
 use App\Services\Dictionary\Dictionary;
 use App\Services\Import\NormalizedSubmission;
+use App\Services\Import\OdkKeys;
 use Carbon\CarbonInterface;
 
 /**
- * Écrit les jeux de données en CSV (UTF-8 avec BOM, séparateur virgule, une ligne d'en-tête) :
+ * Écrit les jeux de données en CSV :
  * - base brute : chaque soumission telle que reçue d'ODK (y compris les soumissions exclues) ;
  * - base nettoyée : source + corrections validées, soumissions exclues écartées ;
- * une table par niveau (ménages, puis une table par repeat), le membre étant identifié par son chemin
- * (ex. cg[1]/smc_cov_hh_cg_child_2023[2], même notation que les queries et le registre des corrections) ;
- * - registre des corrections, queries et leur historique, observations de supervision, dictionnaire.
+ * toutes deux au format exact de l'export CSV d'ODK Central (une table pour les ménages, une par repeat, liées par
+ * KEY / PARENT_KEY ; toutes les variables du dictionnaire ; UTF-8 sans BOM) ;
+ * - registre des corrections, queries et leur historique, observations de supervision, dictionnaire
+ *   (UTF-8 avec BOM, séparateur virgule, une ligne d'en-tête).
  */
 class DatasetExporter
 {
@@ -28,10 +30,21 @@ class DatasetExporter
     /** Date de l'export, reprise dans le nom des fichiers (aujourd'hui par défaut). */
     private CarbonInterface $date;
 
+    /** Noms de colonnes précédés du chemin des groupes (option d'ODK Central) ; par défaut, nom de la variable seul. */
+    private bool $groupPaths = false;
+
     public function __construct(?Dictionary $dictionary = null)
     {
         $this->dictionary = $dictionary ?? Dictionary::current();
         $this->date = now();
+    }
+
+    /** Conserver le chemin des groupes dans les noms de colonnes (« section2-cg-cg_consent-firstname »). */
+    public function withGroupPaths(bool $groupPaths = true): self
+    {
+        $this->groupPaths = $groupPaths;
+
+        return $this;
     }
 
     /** Date de l'export utilisée dans le nom des fichiers. */
@@ -42,82 +55,183 @@ class DatasetExporter
         return $this;
     }
 
+    /** Colonnes de la table principale d'un export CSV d'ODK Central, avant et après les variables du formulaire. */
+    public const ODK_HEAD = ['SubmissionDate'];
+
+    public const ODK_TAIL = ['KEY', 'SubmitterID', 'SubmitterName', 'AttachmentsPresent', 'AttachmentsExpected', 'Status', 'ReviewState', 'DeviceID', 'Edits', 'FormVersion'];
+
+    /** Colonnes ajoutées par ODK Central à la fin de chaque table de repeat. */
+    public const ODK_REPEAT_TAIL = ['PARENT_KEY', 'KEY'];
+
+    /** Colonnes d'un géopoint, éclaté par ODK Central (« current_location-Latitude »…). */
+    private const GEO_PARTS = ['Latitude', 'Longitude', 'Altitude', 'Accuracy'];
+
     /**
+     * Base brute ou nettoyée, au format de l'export CSV d'ODK Central (noms de groupes retirés, sauf withGroupPaths() ;
+     * choix multiples non éclatés) : une table pour les ménages et une par repeat, chacune avec toutes les variables du
+     * dictionnaire de son niveau, dans l'ordre du formulaire, et les colonnes système de Central (SubmissionDate, meta-*,
+     * KEY, PARENT_KEY…). La base nettoyée a exactement la même structure, corrections validées appliquées et
+     * soumissions exclues écartées ; les informations propres à la plateforme sont dans le registre des corrections.
+     *
      * @return array<string, array{rows: int, description: string}> fichier (relatif à $dir) => lignes et description
      */
     public function writeBase(string $dir, string $kind): array
     {
         $clean = $kind === 'nettoyee';
         $applier = new CorrectionApplier;
-        $households = fn () => ($clean ? Household::query() : Household::withoutGlobalScope('included'))
-            ->with(['healthZone:id,name', 'village:id,name', 'cluster:id,code', 'collector:id,code,team_id', 'collector.team:id,code'])->orderBy('id');
-        $submission = fn (Household $h) => $clean ? $applier->apply(SourceSnapshot::of($h))[0] : SourceSnapshot::of($h);
+        $layout = $this->odkLayout();
 
-        // 1er passage : colonnes de chaque table (ordre du formulaire, puis variables hors dictionnaire).
-        $columns = [];
-        $households()->chunk(200, function ($chunk) use (&$columns, $submission) {
-            foreach ($chunk as $household) {
-                foreach ($this->flatten($submission($household)) as $table => $rows) {
-                    foreach ($rows as $row) {
-                        $columns[$table] = ($columns[$table] ?? []) + array_fill_keys(array_keys($row['data']), true);
-                    }
-                }
-            }
-        });
-        // Même structure pour les deux bases : toutes les variables du formulaire de chaque niveau, puis celles trouvées.
-        $columns += ['menages' => []];
-        foreach ($this->dictionary->variables() as $name => $variable) {
-            if (in_array($variable['base_type'], ['note', 'begin group', 'end group', 'begin repeat', 'end repeat'], true)) {
-                continue;
-            }
-            $table = $variable['repeat_name'] ?: 'menages';
-            $columns[$table] = ($columns[$table] ?? []) + [$name => true];
-        }
-        foreach ($columns as $table => $keys) {
-            $columns[$table] = $this->ordered(array_keys($keys));
-        }
-
-        // 2e passage : écriture.
         $handles = [];
         $counts = [];
-        $meta = fn (string $table) => $table === 'menages'
-            ? ($clean
-                ? ['submission_uuid', 'id_menage', 'zone_sanitaire', 'village', 'grappe', 'sous_grappe', 'agent', 'binome', 'date_interview', 'date_envoi', 'version_formulaire', 'nb_corrections']
-                : ['submission_uuid', 'date_envoi', 'version_formulaire', 'statut_revue_odk', 'exclue_base_nettoyee'])
-            : ['submission_uuid', 'membre'];
-        foreach ($columns as $table => $keys) {
-            $handles[$table] = $this->open("{$dir}/".$this->fileName($table, $kind), [...$meta($table), ...$keys]);
+        foreach ($layout as $table => $columns) {
+            $handles[$table] = $this->openOdk("{$dir}/".$this->fileName($table, $kind), array_column($columns, 'label'));
             $counts[$table] = 0;
         }
-        $corrections = $clean ? DataCorrection::where('status', DataCorrection::STATUS_VALIDATED)->selectRaw('submission_uuid, count(*) as n')->groupBy('submission_uuid')->pluck('n', 'submission_uuid') : collect();
 
-        $households()->chunk(200, function ($chunk) use (&$counts, $handles, $columns, $submission, $clean, $corrections) {
-            foreach ($chunk as $household) {
-                $s = $submission($household);
-                foreach ($this->flatten($s) as $table => $rows) {
-                    foreach ($rows as $row) {
-                        $head = $table === 'menages'
-                            ? ($clean
-                                ? [$s->uuid, $household->household_code, $household->healthZone?->name, $household->village?->name, $household->cluster?->code, $household->sub_cluster,
-                                    $household->collector?->code, $household->collector?->team?->code, $household->interview_date?->toDateString(), $s->submittedAt, $s->formVersion, (int) ($corrections[$s->uuid] ?? 0)]
-                                : [$s->uuid, $s->submittedAt, $s->formVersion, $s->reviewState, $household->excluded_at ? 'oui' : 'non'])
-                            : [$s->uuid, $row['path']];
-                        $this->put($handles[$table], [...$head, ...array_map(fn ($key) => self::cell($row['data'][$key] ?? null), $columns[$table])]);
-                        $counts[$table]++;
+        ($clean ? Household::query() : Household::withoutGlobalScope('included'))->orderBy('id')
+            ->chunk(200, function ($chunk) use (&$counts, $handles, $layout, $clean, $applier) {
+                foreach ($chunk as $household) {
+                    $source = SourceSnapshot::of($household);
+                    $s = $clean ? $applier->apply($source)[0] : $source;
+                    $raw = $household->raw_data ?? [];
+                    $root = $household->odk_key ?: OdkKeys::root($raw, $s->uuid);
+                    $paths = null;
+                    $keys = ['' => $root];
+                    foreach ($this->flatten($s) as $table => $rows) {
+                        if (! isset($layout[$table])) {
+                            continue; // repeat absent du dictionnaire
+                        }
+                        foreach ($rows as $row) {
+                            if ($row['path'] !== null) {
+                                $paths ??= OdkKeys::pathIndex($raw, $root);
+                                $keys[$row['path']] = $paths[$row['path']]['key'] ?? $this->repeatKey($keys[(string) $row['parent']] ?? $root, $row['path'], $row['parent']);
+                            }
+                            $system = $this->systemValues($s, $raw, $root, $row, $keys);
+                            $this->putOdk($handles[$table], array_map(fn ($column) => $column['system']
+                                ? ($system[$column['header']] ?? null)
+                                : self::odkValue($row['data'][$column['variable']] ?? null, $column['part']), $layout[$table]));
+                            $counts[$table]++;
+                        }
                     }
                 }
-            }
-        });
+            });
         foreach ($handles as $handle) {
             fclose($handle);
         }
 
-        $label = $clean ? 'base nettoyée' : 'base brute (telle que reçue d\'ODK)';
+        $label = $clean ? 'base nettoyée (corrections validées appliquées)' : 'base brute (telle que reçue d\'ODK)';
 
         return collect($counts)->mapWithKeys(fn ($n, $table) => [$this->fileName($table, $kind) => [
             'rows' => $n,
-            'description' => $table === 'menages' ? "Ménages – {$label} : une ligne par soumission" : "Repeat « {$table} » – {$label} : une ligne par membre",
+            'description' => $table === 'menages' ? "Ménages – {$label} : une ligne par soumission, format CSV d'ODK Central" : "Repeat « {$table} » – {$label} : une ligne par membre, format CSV d'ODK Central",
         ]])->all();
+    }
+
+    /**
+     * Colonnes de chaque table, comme ODK Central les écrit : nom de la variable (« firstname », « instanceID ») ou,
+     * avec withGroupPaths(), chemin des groupes et repeats séparés par « - » (« section2-cg-cg_consent-firstname »,
+     * « meta-instanceID ») ; géopoint en quatre colonnes, notes comprises (Central les exporte, vides).
+     * « header » est le nom avec groupes (clé interne), « label » le nom écrit dans le fichier.
+     *
+     * @return array<string, list<array{header: string, label: string, variable: ?string, part: ?int, system: bool}>>
+     */
+    public function odkLayout(): array
+    {
+        $system = fn (array $headers) => array_map(fn ($h) => ['header' => $h, 'variable' => null, 'part' => null, 'system' => true], $headers);
+        $fields = ['menages' => []];
+        foreach ($this->dictionary->repeatNames() as $repeat) {
+            $fields[$repeat] = [];
+        }
+        $audit = [];
+        foreach ($this->dictionary->variables() as $name => $variable) {
+            if (in_array($variable['base_type'], ['begin group', 'end group', 'begin repeat', 'end repeat'], true)) {
+                continue;
+            }
+            if ($variable['base_type'] === 'audit') {
+                $audit = [['header' => 'meta-audit', 'variable' => $name, 'part' => null, 'system' => false]]; // pyxform la place dans meta
+
+                continue;
+            }
+            $header = ($variable['group_path'] ? str_replace('/', '-', $variable['group_path']).'-' : '').$name;
+            $table = $variable['repeat_name'] ?: 'menages';
+            if ($variable['base_type'] === 'geopoint') {
+                foreach (self::GEO_PARTS as $i => $part) {
+                    $fields[$table][] = ['header' => "{$header}-{$part}", 'variable' => $name, 'part' => $i, 'system' => false];
+                }
+
+                continue;
+            }
+            $fields[$table][] = ['header' => $header, 'variable' => $name, 'part' => null, 'system' => false];
+        }
+
+        $meta = ['meta-instanceID'];
+        if (! empty($this->dictionary->formVersion?->settings['instance_name'])) {
+            $meta[] = 'meta-instanceName';
+        }
+        $layout = [];
+        foreach ($fields as $table => $columns) {
+            $layout[$table] = array_map(fn ($column) => $column + ['label' => $this->groupPaths ? $column['header']
+                : ($column['system'] && ! str_starts_with($column['header'], 'meta-') ? $column['header'] : $this->withoutGroups($column))],
+                $table === 'menages'
+                    ? [...$system(self::ODK_HEAD), ...$columns, ...$audit, ...$system($meta), ...$system(self::ODK_TAIL)]
+                    : [...$columns, ...$system(self::ODK_REPEAT_TAIL)]);
+        }
+
+        return $layout;
+    }
+
+    /** Nom d'une colonne sans les groupes : nom de la variable (« instanceID » pour « meta-instanceID »), suffixe du géopoint gardé. */
+    private function withoutGroups(array $column): string
+    {
+        if ($column['variable'] === null || $column['header'] === 'meta-audit') {
+            return substr($column['header'], strrpos($column['header'], '-') + 1);
+        }
+
+        return $column['variable'].($column['part'] !== null ? '-'.self::GEO_PARTS[$column['part']] : '');
+    }
+
+    /** Valeurs des colonnes système de Central pour une ligne (soumission ou membre de repeat). */
+    private function systemValues(NormalizedSubmission $s, array $raw, string $root, array $row, array $keys): array
+    {
+        if ($row['path'] !== null) {
+            return ['KEY' => $keys[$row['path']], 'PARENT_KEY' => $keys[(string) $row['parent']] ?? $root];
+        }
+        $odata = is_array($raw['__system'] ?? null) ? $raw['__system'] : [];
+        $tabular = is_array($raw['row'] ?? null) ? $raw['row'] : [];
+        $pick = fn (string $odataKey, string $column) => $odata[$odataKey] ?? $tabular[$column] ?? null;
+
+        return [
+            'SubmissionDate' => $s->submittedAt ?? $pick('submissionDate', 'SubmissionDate'),
+            'meta-instanceID' => OdkKeys::instanceId($raw) ?? $row['data']['instanceID'] ?? $s->uuid,
+            'meta-instanceName' => $raw['meta']['instanceName'] ?? $tabular['meta-instanceName'] ?? $row['data']['instanceName'] ?? null,
+            'KEY' => $root,
+            'SubmitterID' => $pick('submitterId', 'SubmitterID'),
+            'SubmitterName' => $pick('submitterName', 'SubmitterName') ?? $s->submitter,
+            'AttachmentsPresent' => $pick('attachmentsPresent', 'AttachmentsPresent'),
+            'AttachmentsExpected' => $pick('attachmentsExpected', 'AttachmentsExpected'),
+            'Status' => $pick('status', 'Status'),
+            'ReviewState' => $s->reviewState ?? $pick('reviewState', 'ReviewState'),
+            'DeviceID' => $pick('deviceId', 'DeviceID'),
+            'Edits' => $pick('edits', 'Edits'),
+            'FormVersion' => $s->formVersion ?? $pick('formVersion', 'FormVersion'),
+        ];
+    }
+
+    /**
+     * KEY d'un membre de repeat absent de la soumission brute (repli) : KEY du parent, groupes intermédiaires, repeat
+     * et rang, comme Central (« uuid:x/section2/cg[1] », « …/cg[1]/cg_consent/smc_cov_hh_cg_child_2023[2] »).
+     */
+    private function repeatKey(string $parentKey, string $path, ?string $parentPath): string
+    {
+        $segment = $parentPath === null ? $path : substr($path, strlen($parentPath) + 1);
+        $repeat = preg_replace('/\[\d+\]$/', '', $segment);
+        $parentRepeat = $parentPath === null ? null : preg_replace('/\[\d+\]$/', '', basename($parentPath));
+        $groups = array_values(array_filter(explode('/', (string) ($this->dictionary->group($repeat)['group_path'] ?? ''))));
+        if ($parentRepeat !== null && ($at = array_search($parentRepeat, $groups, true)) !== false) {
+            $groups = array_slice($groups, $at + 1);
+        }
+
+        return implode('/', [$parentKey, ...$groups, $segment]);
     }
 
     /**
@@ -138,18 +252,18 @@ class DatasetExporter
     /**
      * Tables d'une soumission : « menages » (variables hors repeats) et une table par repeat.
      *
-     * @return array<string, list<array{path: ?string, data: array}>>
+     * @return array<string, list<array{path: ?string, parent: ?string, data: array}>>
      */
     public function flatten(NormalizedSubmission $s): array
     {
         $data = $s->data;
         unset($data[DataCorrection::EXCLUSION], $data['__repeats']);
-        $tables = ['menages' => [['path' => null, 'data' => $data]]];
+        $tables = ['menages' => [['path' => null, 'parent' => null, 'data' => $data]]];
         $walk = function (array $repeats, string $parent) use (&$walk, &$tables) {
             foreach ($repeats as $name => $instances) {
                 foreach (array_values($instances) as $i => $instance) {
                     $path = ltrim($parent.'/'.$name.'['.($i + 1).']', '/');
-                    $tables[$name][] = ['path' => $path, 'data' => $instance['data'] ?? []];
+                    $tables[$name][] = ['path' => $path, 'parent' => $parent === '' ? null : $parent, 'data' => $instance['data'] ?? []];
                     $walk($instance['repeats'] ?? [], $path);
                 }
             }
@@ -231,15 +345,6 @@ class DatasetExporter
         return ['dictionnaire.csv' => ['rows' => $n, 'description' => 'Dictionnaire des variables du formulaire (version '.($this->dictionary->formVersion?->version ?? '—').')']];
     }
 
-    /** Variables dans l'ordre du formulaire, puis les autres par ordre alphabétique. */
-    private function ordered(array $keys): array
-    {
-        $position = fn ($key) => $this->dictionary->variable($key)['position'] ?? PHP_INT_MAX;
-        usort($keys, fn ($a, $b) => [$position($a), $a] <=> [$position($b), $b]);
-
-        return $keys;
-    }
-
     /** @return resource */
     private function open(string $path, array $header)
     {
@@ -256,6 +361,39 @@ class DatasetExporter
     private function put($handle, array $row): void
     {
         fputcsv($handle, array_map(fn ($v) => $v === null ? '' : (string) $v, $row), ',', '"', '');
+    }
+
+    /** Table au format d'ODK Central : UTF-8 sans BOM, première ligne = noms des colonnes. */
+    private function openOdk(string $path, array $header)
+    {
+        if (! is_dir(dirname($path))) {
+            mkdir(dirname($path), 0775, true);
+        }
+        $handle = fopen($path, 'w');
+        $this->putOdk($handle, $header);
+
+        return $handle;
+    }
+
+    /** Ligne CSV comme Central : guillemets seulement si la valeur contient une virgule, un guillemet ou un saut de ligne. */
+    private function putOdk($handle, array $row): void
+    {
+        fwrite($handle, implode(',', array_map(function ($value) {
+            $value = $value === null ? '' : (string) $value;
+
+            return preg_match('/[",\r\n]/', $value) ? '"'.str_replace('"', '""', $value).'"' : $value;
+        }, $row))."\n");
+    }
+
+    /** Valeur d'une variable ; pour un géopoint « lat lon alt précision », la composante demandée. */
+    private static function odkValue(mixed $value, ?int $part): ?string
+    {
+        $value = self::cell($value);
+        if ($part === null || $value === null) {
+            return $value;
+        }
+
+        return preg_split('/\s+/', trim($value))[$part] ?? null;
     }
 
     private static function cell(mixed $value): ?string

@@ -100,13 +100,13 @@ Les doublons sont exclus de la base nettoyée par une correction du même regist
 
 | Export | Contenu | Accès |
 |---|---|---|
-| Base brute | Soumissions telles que reçues (exclusions signalées) | Administrateur |
-| Base nettoyée | Corrections appliquées, doublons exclus, registre joint | Administrateur |
+| Base brute | Soumissions telles que reçues, doublons compris, au format de l'export CSV d'ODK Central | Administrateur |
+| Base nettoyée | Même format ODK Central, corrections appliquées, doublons exclus, registre joint | Administrateur |
 | Paquet d'archivage | Bases brute et nettoyée, registre, queries et historique, observations, dictionnaire | Administrateur |
 | Copie SQL | Toutes les tables, ZIP chiffré AES-256, mot de passe non conservé | Administrateur (signature) |
 | Registre des corrections (Excel) | Registre filtré | Data manager, investigateur principal |
 
-- **Format des fichiers** : CSV UTF-8. Chaque ZIP contient un manifeste qui donne l'empreinte SHA-256 et le nombre de lignes de chaque fichier, la version du formulaire, la révision logicielle, l'auteur et la date.
+- **Format des fichiers** : les bases brute et nettoyée reprennent exactement l'export CSV d'ODK Central (toutes les variables du dictionnaire, colonnes système SubmissionDate, KEY, PARENT_KEY…, UTF-8 sans BOM). Les colonnes portent le nom de la variable ; l'administrateur peut, à la demande, garder les noms de groupes (option d'ODK Central, ex. section2-cg-cg_consent-firstname). Les autres fichiers sont en CSV UTF-8. Chaque ZIP contient un manifeste qui donne l'empreinte SHA-256 et le nombre de lignes de chaque fichier, la version du formulaire, la révision logicielle, l'auteur et la date.
 - **Traçabilité** : les demandes et les téléchargements sont tracés.
 - **Rétention sur la plateforme** : les fichiers sont conservés 7 jours sur la plateforme. Leur trace et leur empreinte restent ensuite.
 - **Archivage hors plateforme** : le paquet de chaque version gelée est archivé hors de la plateforme *[à compléter : support, emplacement, durée de conservation réglementaire, responsable]*.

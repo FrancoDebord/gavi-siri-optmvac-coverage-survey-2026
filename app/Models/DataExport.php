@@ -49,13 +49,14 @@ class DataExport extends Model
     public const RETENTION_DAYS = 7;
 
     protected $fillable = [
-        'type', 'status', 'file_path', 'file_name', 'file_size', 'sha256', 'manifest', 'error', 'requested_by',
+        'type', 'options', 'status', 'file_path', 'file_name', 'file_size', 'sha256', 'manifest', 'error', 'requested_by',
         'started_at', 'finished_at', 'expires_at', 'download_count',
     ];
 
     protected function casts(): array
     {
         return [
+            'options' => 'array',
             'manifest' => 'array',
             'started_at' => 'datetime',
             'finished_at' => 'datetime',
@@ -66,6 +67,18 @@ class DataExport extends Model
     public function requester(): BelongsTo
     {
         return $this->belongsTo(User::class, 'requested_by');
+    }
+
+    /** Bases brute / nettoyée : noms de colonnes précédés du chemin des groupes (option d'ODK Central, désactivée par défaut). */
+    public function groupPaths(): bool
+    {
+        return (bool) ($this->options['group_paths'] ?? false);
+    }
+
+    /** Le type comprend-il une base brute ou nettoyée (donc l'option des noms de groupes) ? */
+    public static function hasBase(string $type): bool
+    {
+        return in_array($type, [self::TYPE_RAW, self::TYPE_CLEAN, self::TYPE_ARCHIVE], true);
     }
 
     public function typeLabel(): string

@@ -36,7 +36,7 @@ class ExportPackager
         };
 
         try {
-            $exporter = (new DatasetExporter)->on($now);
+            $exporter = (new DatasetExporter)->on($now)->withGroupPaths($export->groupPaths());
             $files = match ($export->type) {
                 DataExport::TYPE_RAW => self::prefix('', $exporter->writeBase($work, 'brute')),
                 DataExport::TYPE_CLEAN => self::prefix('', $exporter->writeBase($work, 'nettoyee')) + $exporter->writeRegistry($work),
@@ -102,6 +102,7 @@ class ExportPackager
             'application' => config('app.name'),
             'revision_application' => $revision,
             'version_formulaire' => Dictionary::current()->formVersion?->version,
+            'noms_de_groupes_dans_les_colonnes' => DataExport::hasBase($export->type) ? $export->groupPaths() : null,
             'corrections_validees' => DataCorrection::where('status', DataCorrection::STATUS_VALIDATED)->count(),
             'chiffrement' => $export->type === DataExport::TYPE_SQL ? 'ZIP AES-256 (mot de passe communiqué séparément, non conservé par la plateforme)' : null,
             'fichiers' => collect($files)->map(fn ($info, $file) => [
@@ -124,15 +125,26 @@ class ExportPackager
             '',
             'Principes (bonnes pratiques cliniques / GCP) :',
             '- Les données d\'ODK ne sont jamais modifiées. La base brute reproduit chaque soumission telle que reçue,',
-            '  y compris les soumissions exclues de la base nettoyée (colonne exclue_base_nettoyee).',
+            '  y compris les soumissions exclues de la base nettoyée.',
             '- La base nettoyée applique à la source les corrections validées par le data manager, dans leur ordre de',
-            '  validation ; les soumissions exclues (doublons) en sont écartées.',
+            '  validation ; les soumissions exclues (doublons) en sont écartées. Elle a exactement la même structure.',
             '- Le registre des corrections conserve, pour chaque correction, la valeur reçue d\'ODK, la valeur remplacée,',
             '  la nouvelle valeur, le motif, la source, l\'auteur, la décision et la signature électronique.',
-            '- Les membres des repeats sont identifiés par leur chemin (ex. cg[1]/smc_cov_hh_cg_child_2023[2]),',
-            '  la même notation que les queries et le registre.',
+            '- Les membres des repeats sont identifiés par leur KEY / PARENT_KEY ODK Central, repris dans les queries',
+            '  et le registre des corrections.',
             '',
-            'Format : CSV UTF-8 (avec BOM), séparateur virgule, guillemets doubles, une ligne d\'en-tête.',
+            'Format des bases brute et nettoyée : celui de l\'export CSV d\'ODK Central :',
+            '- une table pour les ménages, une par repeat, liées par KEY / PARENT_KEY ;',
+            '- toutes les variables du dictionnaire, dans l\'ordre du formulaire, notes et calculs compris ;',
+            $export->groupPaths()
+                ? '- nom de colonne = chemin des groupes séparés par « - » (ex. section2-cg-cg_consent-firstname, meta-instanceID) ;'
+                : '- nom de colonne = nom de la variable, sans les groupes (option « Remove group names » de Central : firstname, instanceID) ;',
+            '- géopoint en quatre colonnes (-Latitude, -Longitude, -Altitude, -Accuracy) ; choix multiples dans une colonne,',
+            '  séparés par un espace ;',
+            '- colonnes système de Central : SubmissionDate, '.($export->groupPaths() ? 'meta-instanceID, meta-instanceName' : 'instanceID, instanceName').', KEY, SubmitterID,',
+            '  SubmitterName, AttachmentsPresent, AttachmentsExpected, Status, ReviewState, DeviceID, Edits, FormVersion ;',
+            '- CSV UTF-8 sans BOM, séparateur virgule, guillemets doubles si nécessaire.',
+            'Autres fichiers : CSV UTF-8 (avec BOM), séparateur virgule, guillemets doubles, une ligne d\'en-tête.',
             'Intégrité : manifest.json donne l\'empreinte SHA-256 et le nombre de lignes de chaque fichier ;',
             'vérification, par exemple : sha256sum <fichier>.csv (Linux) ou certutil -hashfile <fichier>.csv SHA256 (Windows).',
             'Noms des tables : ceux de l\'export CSV d\'ODK Central préfixés de « app_brute_ » (base brute) ou',
