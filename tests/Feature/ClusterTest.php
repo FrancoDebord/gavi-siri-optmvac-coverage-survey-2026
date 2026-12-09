@@ -3,11 +3,15 @@
 namespace Tests\Feature;
 
 use App\Models\Cluster;
+use App\Models\DataCorrection;
 use App\Models\DataQuery;
+use App\Models\FormVariable;
+use App\Models\FormVersion;
 use App\Models\HealthZone;
 use App\Models\Household;
 use App\Models\User;
 use App\Models\Village;
+use App\Services\Dictionary\Dictionary;
 use App\Services\Import\NormalizedSubmission;
 use App\Services\Import\SubmissionProcessor;
 use App\Services\Quality\QualityEngine;
@@ -100,6 +104,35 @@ class ClusterTest extends TestCase
         $this->assertStringContainsString('code village « XYZ » inconnu', $messages['uuid:village']);
         $this->assertStringContainsString('ne correspond pas à la zone sanitaire déclarée', $messages['uuid:zone']);
         $this->assertStringContainsString('sous-grappe S2 alors que la sous-grappe sélectionnée dans le formulaire est 1', $messages['uuid:sub']);
+    }
+
+    public function test_selected_sub_cluster_can_be_corrected_in_household_code_query(): void
+    {
+        $this->seed(QualityRuleSeeder::class);
+        // Formulaire du terrain (v5) : sous-grappe sélectionnée, question entière.
+        FormVariable::create(['form_version_id' => FormVersion::active()->id, 'position' => 26, 'name' => 'selected_sub_circuit', 'type' => 'integer',
+            'base_type' => 'integer', 'label' => 'Sous-circuit sélectionné']);
+        Dictionary::flush();
+        $household = $this->submit('uuid:sub', 'TCH-SEB-01-S3-073', '66', ['selected_sub_circuit' => '1']);
+        app(QualityEngine::class)->run('test');
+        $query = DataQuery::where('rule_code', 'HH_CODE')->firstOrFail();
+        $this->assertStringContainsString('sous-grappe S3 alors que la sous-grappe sélectionnée dans le formulaire est 1', $query->message);
+
+        $manager = User::factory()->create();
+        $manager->assignRole(User::ROLE_DATA_MANAGER);
+        $this->actingAs($manager)->get(route('queries.show', $query))->assertOk()
+            ->assertSee('name="corrections[64][variable]" value="selected_sub_circuit"', false)
+            ->assertSee('Sous-grappe sélectionnée');
+
+        // L'identifiant est juste, la sous-grappe sélectionnée était fausse : seule elle est corrigée.
+        $this->actingAs($manager)->post(route('queries.status', $query), ['status' => DataQuery::STATUS_CORRECTED, 'corrections' => [
+            60 => ['variable' => 'l3', 'optional' => '1', 'group' => 'geo', 'new_value' => '5', 'reason' => 'superviseur'],
+            63 => ['variable' => 'household', 'optional' => '1', 'group' => 'geo', 'new_value' => 'TCH-SEB-01-S3-073'],
+            64 => ['variable' => 'selected_sub_circuit', 'optional' => '1', 'group' => 'geo', 'new_value' => '3'],
+        ]])->assertSessionHasNoErrors();
+        $corrections = DataCorrection::where('data_query_id', $query->id)->get();
+        $this->assertSame([['selected_sub_circuit', '1', '3', 'superviseur']], $corrections->map(fn ($c) => [$c->variable, $c->old_value, $c->new_value, $c->reason])->all());
+        $this->assertSame($household->id, $corrections->first()->household_id);
     }
 
     public function test_unparsable_code_falls_back_to_the_village(): void

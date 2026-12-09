@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\AuditLog;
 use App\Models\Child;
 use App\Models\DataCorrection;
 use App\Models\DataQuery;
@@ -14,6 +15,7 @@ use App\Services\Cleaning\SubmissionPaths;
 use App\Services\Import\NormalizedSubmission;
 use App\Services\Import\SubmissionProcessor;
 use App\Services\Quality\BeninRuleSet;
+use App\Services\Quality\CaregiverRecall;
 use App\Services\Quality\QualityEngine;
 use Database\Seeders\QualityRuleSeeder;
 use Database\Seeders\RolesAndPermissionsSeeder;
@@ -191,9 +193,9 @@ class BeninRulesTest extends TestCase
         // Correction validée défaite : la déclaration d'origine est rétablie.
         $this->assertSame(DataCorrection::STATUS_REJECTED, $validated->fresh()->status);
         $this->assertSame('1', (string) $clean());
-        // Correction proposée annulée, sans autre changement de la query.
+        // Correction proposée du rappel annulée ; MAJ_32 (rappel opposé à l'âge) est clôturée avec les queries du rappel.
         $this->assertSame(DataCorrection::STATUS_REJECTED, $proposed->fresh()->status);
-        $this->assertSame(DataQuery::STATUS_CORRECTED, $mixed->fresh()->status);
+        $this->assertSame(DataQuery::STATUS_VALIDATED, $mixed->fresh()->status);
         // Query qui ne porte que sur le rappel : clôturée.
         $this->assertSame(DataQuery::STATUS_VALIDATED, $recallOnly->fresh()->status);
         $this->assertFalse($recallOnly->fresh()->auto_closed);
@@ -202,6 +204,38 @@ class BeninRulesTest extends TestCase
         // Le moteur ne rouvre pas la query clôturée.
         app(QualityEngine::class)->run('test');
         $this->assertSame(DataQuery::STATUS_VALIDATED, $recallOnly->fresh()->status);
+    }
+
+    public function test_recall_queries_are_closed_together_from_the_list(): void
+    {
+        $this->household('TCH-SEB-01-043', [
+            ['age_months_est' => '20', 'rtss1_rec' => '0', 'rtss2_rec' => '1'],
+            ['age_months_est' => '20', 'penta1_rec' => '0', 'penta2_rec' => '1'],
+        ]);
+        [$recallOnly, $mixed] = DataQuery::where('rule_code', 'MAJ_31')->orderBy('id')->get()->all();
+        $this->assertTrue(CaregiverRecall::is($mixed->variable));
+        // Une autre question (date de naissance) corrigée dans la query, en attente de validation : la query est gardée.
+        $mixed->update(['status' => DataQuery::STATUS_CORRECTED]);
+        DataCorrection::create(['submission_uuid' => $mixed->submission_uuid, 'household_id' => $mixed->household_id, 'instance_path' => $mixed->instance_path,
+            'data_query_id' => $mixed->id, 'variable' => 'child_dob', 'new_value' => '2025-12-01', 'reason' => 'carnet',
+            'status' => DataCorrection::STATUS_PROPOSED, 'proposed_at' => now()]);
+        $open = CaregiverRecall::openQueries()->count();
+
+        $manager = $this->manager();
+        $this->withoutVite()->actingAs($manager)->get(route('queries.index'))->assertOk()->assertSee("Clôturer les queries du rappel ({$open})");
+        $this->actingAs($manager)->post(route('queries.close-recall'))->assertSessionHas('success');
+
+        $this->assertSame(DataQuery::STATUS_VALIDATED, $recallOnly->fresh()->status);
+        $this->assertSame($manager->id, $recallOnly->fresh()->validated_by);
+        $this->assertSame(DataQuery::STATUS_CORRECTED, $mixed->fresh()->status);
+        $this->assertSame([$mixed->id], CaregiverRecall::openQueries()->pluck('id')->all());
+        $this->assertDatabaseHas('audit_logs', ['action' => 'queries.rappel_confirme']);
+
+        // Binôme : pas de droit.
+        $team = User::factory()->create();
+        $team->assignRole(User::ROLE_TEAM);
+        $this->actingAs($team)->post(route('queries.close-recall'))->assertRedirect();
+        $this->assertSame(1, AuditLog::where('action', 'queries.rappel_confirme')->count());
     }
 
     public function test_dose_series_migration_moves_existing_queries_to_the_dose_in_cause(): void

@@ -35,6 +35,7 @@ use App\Services\Quality\CaregiverRecall;
 use App\Services\Quality\DoseNotReceived;
 use App\Services\Quality\QueryFocus;
 use App\Services\Quality\QueryWorkflow;
+use App\Services\Quality\RecallConfirmation;
 use App\Services\Quality\RelatedFields;
 use App\Services\Quality\TeamVillageCheck;
 use App\Support\Filters;
@@ -104,6 +105,8 @@ class DataQueryController extends Controller
                 ->orderBy('code')->get(['code', 'name']),
             'lastRun' => QualityRun::latest('id')->first(),
             'variables' => DataQuery::whereNotNull('variable')->distinct()->orderBy('variable')->pluck('variable'),
+            'openRecall' => $request->user()->can('validate queries') && ! $resolved
+                ? CaregiverRecall::openQueries()->count() : 0,
         ]);
     }
 
@@ -377,7 +380,7 @@ class DataQueryController extends Controller
         }
         if ($geo) {
             $geoKeys = [];
-            foreach (['arr_var' => 'arr_selected', 'village_var' => 'village_selected', 'code_var' => 'code_proposed'] as $var => $key) {
+            foreach (['arr_var' => 'arr_selected', 'village_var' => 'village_selected', 'code_var' => 'code_proposed', 'sub_var' => 'sub_selected'] as $var => $key) {
                 if (! $geo[$var]) {
                     continue;
                 }
@@ -439,8 +442,17 @@ class DataQueryController extends Controller
 
         $codeVar = Map::var('id_menage');
         $codeCurrent = (string) ($clean->data[$codeVar] ?? '');
+        // Identifiant ménage : la sous-grappe sélectionnée dans le formulaire peut être celle qui est fausse.
+        $subVar = $query->rule_code === 'HH_CODE' && Map::var('sous_grappe') && $dictionary->variable(Map::var('sous_grappe')) ? Map::var('sous_grappe') : null;
+        $subCurrent = $subVar ? (string) ($clean->data[$subVar] ?? '') : '';
+        $subCount = Map::var('nb_sous_grappes') ? (string) ($clean->data[Map::var('nb_sous_grappes')] ?? '') : '';
 
         return [
+            'sub_var' => $subVar,
+            'sub_label' => $subVar ? trim(strip_tags((string) $dictionary->variable($subVar)['label'])) : null,
+            'sub_current' => $subCurrent,
+            'sub_selected' => $subCurrent,
+            'sub_count' => $subCount,
             // Identifiant ménage, modifiable avec le village (il peut aussi être en cause).
             'code_var' => $codeVar,
             'code_current' => $codeCurrent,
@@ -1073,6 +1085,20 @@ class DataQueryController extends Controller
 
         return back()->with('success', sprintf('Données rechargées : %d query(s) résolue(s) par les corrections proposées (%s). Elles seront fermées à la validation de la correction.',
             count($result['resolved']), implode(', ', array_map(fn ($r) => $r['query']->code, $result['resolved']))));
+    }
+
+    /**
+     * Rappel du caregiver jamais corrigé : clôture en une fois de toutes les queries qui portent sur une question du
+     * rappel (déclaration conservée), annulation des corrections du rappel proposées ou validées.
+     */
+    public function closeRecall(Request $request, RecallConfirmation $confirmation): RedirectResponse
+    {
+        $result = $confirmation->run($request->user());
+        $message = count($result['confirmed']).' query(s) du rappel clôturée(s), déclaration du caregiver conservée.'
+            .($result['revoked'] + $result['cancelled'] ? ' '.($result['revoked'] + $result['cancelled']).' correction(s) du rappel annulée(s).' : '')
+            .($result['kept'] ? ' '.count($result['kept']).' gardée(s) : correction d\'une autre question en attente de validation.' : '');
+
+        return back()->with($result['errors'] ? 'warning' : 'success', $message.($result['errors'] ? ' Non annulées : '.implode(' ; ', $result['errors']) : ''));
     }
 
     public function run(Request $request): RedirectResponse

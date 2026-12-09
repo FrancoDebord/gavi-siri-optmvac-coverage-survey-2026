@@ -10,7 +10,7 @@ class ConfirmRecallQueriesCommand extends Command
 {
     protected $signature = 'queries:confirm-recall {--dry-run : Affiche ce qui serait fait sans rien modifier} {--user= : Identifiant ou e-mail de l\'utilisateur au nom duquel agir}';
 
-    protected $description = 'Rappel du caregiver jamais corrigé : annule les corrections du rappel (validées ou proposées) et clôture les queries qui ne portent que sur le rappel';
+    protected $description = 'Rappel du caregiver jamais corrigé : annule les corrections du rappel (validées ou proposées) et clôture les queries qui portent sur le rappel';
 
     public function handle(RecallConfirmation $confirmation): int
     {
@@ -29,10 +29,13 @@ class ConfirmRecallQueriesCommand extends Command
         $prefix = $dryRun ? '[simulation] ' : '';
         $this->info($prefix.$result['revoked'].' correction(s) du rappel déjà validée(s) annulée(s) : déclaration d\'origine rétablie.');
         $this->info($prefix.$result['cancelled'].' correction(s) du rappel proposée(s) annulée(s).');
-        $this->info($prefix.count($result['confirmed']).' query(s) portant uniquement sur le rappel clôturée(s).'
+        $this->info($prefix.count($result['confirmed']).' query(s) portant sur le rappel clôturée(s).'
             .($dryRun && $result['revoked'] ? ' (D\'autres peuvent s\'y ajouter après l\'annulation des corrections validées.)' : ''));
         if ($result['confirmed']) {
             $this->line('  '.implode(', ', $result['confirmed']));
+        }
+        if ($result['kept']) {
+            $this->line(count($result['kept']).' query(s) gardée(s) : correction d\'une autre question en attente de validation ('.implode(', ', $result['kept']).').');
         }
         foreach ($result['errors'] as $error) {
             $this->warn('Non annulée : '.$error);

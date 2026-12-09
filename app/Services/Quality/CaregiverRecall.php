@@ -3,13 +3,13 @@
 namespace App\Services\Quality;
 
 use App\Models\DataQuery;
-use App\Services\Import\NormalizedSubmission;
+use Illuminate\Database\Eloquent\Builder;
 
 /**
  * Rappel du caregiver (déclarations de la mère ou du gardien : vaccins reçus, traitements CPS) : jamais
- * corrigé dans les queries. Ce qu'elle déclare est conservé tel quel. Une query qui ne peut se résoudre qu'en
- * corrigeant le rappel est confirmée (valeur conservée) ; dans une query qui met plusieurs questions en cause, les
- * questions du rappel ne sont jamais proposées à la correction.
+ * corrigé dans les queries. Ce qu'elle déclare est conservé tel quel : les queries qui portent sur une question du
+ * rappel sont clôturées ensemble (RecallConfirmation, valeur conservée) ; dans une query qui met plusieurs questions
+ * en cause, les questions du rappel ne sont jamais proposées à la correction.
  */
 final class CaregiverRecall
 {
@@ -25,6 +25,12 @@ final class CaregiverRecall
         'smc_treatment_number', 'treated_1_recall', 'treated_2_recall', 'treated_3_recall', 'treated_4_recall', 'treated_5_recall',
     ];
 
+    /**
+     * Règles qui opposent le rappel à l'âge ou à la carte, portées par une autre question (âge, revue « 3 doses de
+     * VAP ») : clôturées avec les queries du rappel (MAJ_32 « dose impossible pour l'âge », MAJ_34 « 3 doses de VAP »).
+     */
+    public const RULES = ['MAJ_32', 'MAJ_34'];
+
     /** Commentaire de la confirmation (historique de la query). */
     public const CONFIRMED = 'Valeur confirmée : déclaration du caregiver (rappel) conservée telle quelle. Les réponses du rappel ne sont pas corrigées.';
 
@@ -34,11 +40,13 @@ final class CaregiverRecall
     }
 
     /**
-     * Query qui ne peut se résoudre qu'en corrigeant le rappel : sa question est une réponse du rappel et aucune autre
-     * question corrigeable n'est en cause.
+     * Queries non résolues qui portent sur le rappel : question du rappel, ou règle opposant le rappel à l'âge ou à la carte.
+     *
+     * @return Builder<DataQuery>
      */
-    public static function onlyRecall(DataQuery $query, NormalizedSubmission $clean): bool
+    public static function openQueries(): Builder
     {
-        return self::is($query->variable) && RelatedFields::for($query, $clean) === [];
+        return DataQuery::whereNotIn('status', [DataQuery::STATUS_VALIDATED, DataQuery::STATUS_UNRESOLVABLE])
+            ->where(fn (Builder $q) => $q->whereIn('variable', self::VARIABLES)->orWhereIn('rule_code', self::RULES));
     }
 }

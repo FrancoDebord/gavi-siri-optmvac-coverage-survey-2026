@@ -346,7 +346,7 @@
                                     <div data-correction-rows>
                                         @if ($geoField)
                                             <div class="border rounded p-2 mb-2 bg-light-subtle" data-correction-row data-geo>
-                                                <div class="small fw-semibold mb-1">Cochez le bon arrondissement et le bon village ; corrigez l'identifiant ménage si besoin</div>
+                                                <div class="small fw-semibold mb-1">Cochez le bon arrondissement et le bon village ; corrigez l'identifiant ménage{{ $geoField['sub_var'] ? ' ou la sous-grappe sélectionnée' : '' }} si besoin</div>
                                                 <input type="hidden" name="corrections[60][variable]" value="{{ $geoField['arr_var'] }}">
                                                 <input type="hidden" name="corrections[60][optional]" value="1">
                                                 <input type="hidden" name="corrections[60][group]" value="geo">
@@ -385,6 +385,15 @@
                                                         @if ($geoField['code_proposed'])<span class="badge text-bg-success-subtle text-success-emphasis border me-1">proposé</span>format corrigé, à vérifier avec le binôme. @endif
                                                         Format : ZONE-VIL-NN[-Sx]-MMM, ex. TCH-KAP-01-S1-124.
                                                     </div>
+                                                @endif
+                                                @if ($geoField['sub_var'])
+                                                    {{-- Sous-grappe sélectionnée : peut être fausse, plutôt que la composante S de l'identifiant. --}}
+                                                    <input type="hidden" name="corrections[64][variable]" value="{{ $geoField['sub_var'] }}">
+                                                    <input type="hidden" name="corrections[64][optional]" value="1">
+                                                    <input type="hidden" name="corrections[64][group]" value="geo">
+                                                    <label class="form-label small mb-0" for="sub-circuit">Sous-grappe sélectionnée <code class="text-muted">{{ $geoField['sub_var'] }}</code> <span class="text-muted">(saisi : <code>{{ $geoField['sub_current'] !== '' ? $geoField['sub_current'] : '—' }}</code>)</span></label>
+                                                    <input id="sub-circuit" type="number" min="1" step="1" name="corrections[64][new_value]" class="form-control form-control-sm w-auto mb-1" value="{{ $geoField['sub_selected'] }}" @if ($geoField['sub_count'] !== '') max="{{ $geoField['sub_count'] }}" @endif>
+                                                    <div class="form-text mb-2">Doit correspondre à la composante S de l'identifiant ménage (S1 → 1).@if ($geoField['sub_count'] !== '') Sous-grappes créées : {{ $geoField['sub_count'] }}.@endif</div>
                                                 @endif
                                                 @include('queries._correction-reason', ['i' => 60, 'prior' => $previous['geo'] ?? null])
                                             </div>

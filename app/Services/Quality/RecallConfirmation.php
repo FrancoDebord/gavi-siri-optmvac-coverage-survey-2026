@@ -11,13 +11,14 @@ use App\Services\Cleaning\CleanDataService;
 use App\Support\DashboardCache;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
-use Throwable;
 
 /**
  * Rappel du caregiver jamais corrigé (voir CaregiverRecall), appliqué aux données existantes :
  *  - correction du rappel déjà validée : annulée, la déclaration d'origine est rétablie (le moteur repasse) ;
  *  - correction du rappel proposée : annulée, sans autre changement de la query ;
- *  - query qui ne se résout qu'en corrigeant le rappel : clôturée (déclaration conservée).
+ *  - query qui porte sur une question du rappel, ou qui oppose le rappel à l'âge ou à la carte (MAJ_32, MAJ_34) :
+ *    clôturée (déclaration conservée), même si d'autres questions sont en cause ; seule exception, une query dont une correction d'une autre question attend sa validation (elle sera
+ *    close par cette validation).
  */
 class RecallConfirmation
 {
@@ -26,11 +27,11 @@ class RecallConfirmation
     public function __construct(private readonly CleanDataService $cleaning) {}
 
     /**
-     * @return array{revoked: int, cancelled: int, confirmed: list<string>, errors: list<string>}
+     * @return array{revoked: int, cancelled: int, confirmed: list<string>, kept: list<string>, errors: list<string>}
      */
     public function run(?User $user = null, bool $dryRun = false): array
     {
-        $result = ['revoked' => 0, 'cancelled' => 0, 'confirmed' => [], 'errors' => []];
+        $result = ['revoked' => 0, 'cancelled' => 0, 'confirmed' => [], 'kept' => [], 'errors' => []];
 
         // 1. Corrections du rappel en vigueur : annulées (la plus récente d'abord ; une correction plus ancienne du rappel
         // remise en vigueur est annulée à son tour).
@@ -65,25 +66,26 @@ class RecallConfirmation
             }
         }
 
-        // 3. Queries qui ne se résolvent qu'en corrigeant le rappel : clôturées.
-        $queries = DataQuery::whereNotIn('status', [DataQuery::STATUS_VALIDATED, DataQuery::STATUS_UNRESOLVABLE])
-            ->whereNotNull('household_id')->whereIn('variable', CaregiverRecall::VARIABLES)->with('household')->orderBy('id')->get();
-        foreach ($queries->groupBy('household_id') as $group) {
-            try {
-                $clean = $this->cleaning->cleanSubmission($group->first()->household);
-            } catch (Throwable) {
+        // 3. Queries qui portent sur une question du rappel : clôturées, sauf si la correction d'une autre question en
+        // cause attend sa validation.
+        $queries = CaregiverRecall::openQueries()->orderBy('id')->get();
+        $pending = DataCorrection::where('status', DataCorrection::STATUS_PROPOSED)->whereIn('data_query_id', $queries->modelKeys())
+            ->whereNotIn('variable', CaregiverRecall::VARIABLES)->distinct()->pluck('data_query_id')->flip();
+        foreach ($queries as $query) {
+            if (isset($pending[$query->id])) {
+                $result['kept'][] = $query->code;
+
                 continue;
             }
-            foreach ($group->filter(fn (DataQuery $query) => CaregiverRecall::onlyRecall($query, $clean)) as $query) {
-                $result['confirmed'][] = $query->code;
-                $dryRun || $this->close($query, $user);
-            }
+            $result['confirmed'][] = $query->code;
+            $dryRun || $this->close($query, $user);
         }
 
         if (! $dryRun) {
             DashboardCache::bump();
             AuditLog::record('queries.rappel_confirme', null, ['corrections_annulees_validees' => $result['revoked'],
-                'corrections_annulees_proposees' => $result['cancelled'], 'queries_cloturees' => count($result['confirmed'])]);
+                'corrections_annulees_proposees' => $result['cancelled'], 'queries_cloturees' => count($result['confirmed']),
+                'queries_gardees' => count($result['kept'])]);
         }
 
         return $result;

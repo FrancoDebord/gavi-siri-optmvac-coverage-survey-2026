@@ -228,6 +228,7 @@ Route::middleware(['auth', 'active'])->group(function () {
     });
 
     Route::post('/queries/executer', [DataQueryController::class, 'run'])->middleware(['permission:run quality checks', 'throttle:6,1'])->name('queries.run');
+    Route::post('/queries/rappel/cloturer', [DataQueryController::class, 'closeRecall'])->middleware(['permission:validate queries', 'throttle:6,1'])->name('queries.close-recall');
 
     // Imports
     Route::middleware('permission:import data')->prefix('imports')->name('imports.')->group(function () {

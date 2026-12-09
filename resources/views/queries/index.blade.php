@@ -8,6 +8,12 @@
                     <button class="btn btn-sm btn-outline-primary"><i class="bi bi-play-circle me-1"></i>Relancer le moteur</button>
                 </form>
             @endcan
+            @if ($openRecall)
+                <form method="POST" action="{{ route('queries.close-recall') }}" data-confirm="Clôturer les {{ $openRecall }} query(s) qui portent sur le rappel de la mère ? Sa déclaration est conservée telle quelle ; les corrections du rappel proposées ou validées sont annulées.">
+                    @csrf
+                    <button class="btn btn-sm btn-outline-secondary"><i class="bi bi-chat-square-quote me-1"></i>Clôturer les queries du rappel ({{ $openRecall }})</button>
+                </form>
+            @endif
             @can('export data')
                 <button type="button" class="btn btn-sm btn-primary" data-bs-toggle="modal" data-bs-target="#export-modal"><i class="bi bi-download me-1"></i>Exporter</button>
             @endcan

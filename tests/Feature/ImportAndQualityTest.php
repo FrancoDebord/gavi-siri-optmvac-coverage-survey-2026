@@ -5,12 +5,12 @@ namespace Tests\Feature;
 use App\Jobs\ImportSubmissionsJob;
 use App\Models\Caregiver;
 use App\Models\Child;
+use App\Models\DataCorrection;
 use App\Models\DataQuery;
 use App\Models\Household;
 use App\Models\ImportBatch;
 use App\Models\QualityRun;
 use App\Models\QueryEvent;
-use App\Models\DataCorrection;
 use App\Services\Import\NormalizedSubmission;
 use App\Services\Import\OdkKeys;
 use App\Services\Import\SubmissionNormalizer;
@@ -160,7 +160,8 @@ class ImportAndQualityTest extends TestCase
     {
         $this->import($this->odkExport());
         $before = Household::firstOrFail();
-        Household::query()->update(['odk_key' => null, 'instance_id' => null]);
+        // Sans toucher updated_at : la comparaison ci-dessous ne doit dépendre que de la commande.
+        Household::query()->toBase()->update(['odk_key' => null, 'instance_id' => null]);
         Caregiver::query()->update(['odk_key' => null, 'odk_parent_key' => null]);
         Child::query()->update(['odk_key' => null, 'odk_parent_key' => null]);
 
