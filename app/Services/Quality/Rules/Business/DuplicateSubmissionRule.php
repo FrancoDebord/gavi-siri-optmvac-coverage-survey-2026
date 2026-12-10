@@ -8,7 +8,10 @@ use App\Services\Quality\PreparesDataset;
 use App\Services\Quality\QueryCandidate;
 use App\Services\Quality\SubmissionContext;
 
-/** Soumissions distinctes ayant la même heure de début pour un même binôme, ou un contenu identique. */
+/**
+ * Soumissions distinctes du même ménage (même identifiant) ayant la même heure de début pour un même agent, ou un contenu identique.
+ * Même début pour des ménages différents : formulaire réutilisé par l'agent (heure de début recopiée), pas un doublon.
+ */
 class DuplicateSubmissionRule extends BusinessRule implements PreparesDataset
 {
     /** @var array<int, list<string>> */
@@ -17,9 +20,10 @@ class DuplicateSubmissionRule extends BusinessRule implements PreparesDataset
     public function prepare(QualityRule $rule): void
     {
         $this->duplicates = [];
-        $households = Household::get(['id', 'submission_uuid', 'collector_id', 'started_at', 'content_hash']);
+        $households = Household::get(['id', 'submission_uuid', 'collector_id', 'household_code', 'started_at', 'content_hash']);
 
-        $sameStart = $households->whereNotNull('started_at')->groupBy(fn ($h) => $h->collector_id.'|'.$h->started_at->toIso8601String());
+        $sameStart = $households->whereNotNull('started_at')
+            ->groupBy(fn ($h) => $h->collector_id.'|'.$h->started_at->toIso8601String().'|'.mb_strtoupper(trim((string) $h->household_code)));
         $sameContent = $households->whereNotNull('content_hash')->groupBy('content_hash');
 
         foreach ([$sameStart, $sameContent] as $groups) {
