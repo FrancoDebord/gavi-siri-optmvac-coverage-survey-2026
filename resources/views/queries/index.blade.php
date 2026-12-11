@@ -142,8 +142,8 @@
                         <thead class="table-light">
                         <tr>
                             <th>@can('process queries')<label class="d-inline-flex align-items-center gap-2 mb-0"><input type="checkbox" id="select-all" class="form-check-input" aria-label="Tout sélectionner"><span class="d-md-none small fw-normal">Tout sélectionner (page)</span></label>@endcan</th>
-                            <th>Code</th><th>Libellé et description</th><th>Variable</th><th>Ménage</th><th>Zone</th><th>Commune</th><th>Village</th><th>Grappe</th><th>Agent</th>
-                            <th>Collecte</th><th>Générée</th><th>Sévérité</th><th>Résolution</th><th></th>
+                            {{-- Essentiel seulement : le détail (description, localisation, dates, sévérité…) est sur la fiche. --}}
+                            <th>Code</th><th>Statut</th><th>Binôme</th><th>Titre</th><th>Variable</th><th>Ménage</th><th></th>
                         </tr>
                         </thead>
                     </table>

@@ -566,10 +566,12 @@ pre.json-view {
 .filter-bar [aria-expanded] .bi-chevron-down { transition: transform .2s ease; }
 .filter-bar [aria-expanded="true"] .bi-chevron-down { transform: rotate(180deg); }
 
-/* Liste des queries : la colonne libellé + description reste lisible. */
+/* Liste des queries : statut lisible d'un coup d'œil, titre sur plusieurs lignes. */
+#queries-table td.col-query-status { min-width: 180px; max-width: 260px; }
+#queries-table td.col-query-team { min-width: 150px; }
 #queries-table td.col-query-label {
-    min-width: 340px;
-    max-width: 460px;
+    min-width: 220px;
+    max-width: 380px;
 }
 
 /*
@@ -620,24 +622,22 @@ pre.json-view {
     .table-cards tbody td.dt-empty { text-align: center !important; }
     .table-cards tbody td.dt-empty::before { display: none; }
 
-    #queries-table td.col-query-label { min-width: 0; max-width: none; }
-    #queries-table tbody td:nth-child(1)  { order: 1; flex: 0 0 auto; padding-top: .3rem; }
-    #queries-table tbody td:nth-child(2)  { order: 2; flex: 1 1 0; }
-    #queries-table tbody td:nth-child(13) { order: 3; flex: 0 0 auto; }
-    #queries-table tbody td:nth-child(15) { order: 4; flex: 0 0 auto; }
-    #queries-table tbody td:nth-child(14) { order: 5; border-top: 1px solid var(--bs-border-color-translucent); margin-top: .3rem; padding-top: .4rem; }
-    #queries-table tbody td:nth-child(3)  { order: 6; }
-    #queries-table tbody td:nth-child(4)  { order: 7; flex-basis: calc(50% - .375rem); }
-    #queries-table tbody td:nth-child(10) { order: 8; flex-basis: calc(50% - .375rem); }
-    #queries-table tbody td:nth-child(5)  { order: 9; }
-    #queries-table tbody td:nth-child(n+6):nth-child(-n+9),
-    #queries-table tbody td:nth-child(11),
-    #queries-table tbody td:nth-child(12) { order: 10; flex-basis: calc(50% - .375rem); }
+    #queries-table td.col-query-label,
+    #queries-table td.col-query-status,
+    #queries-table td.col-query-team { min-width: 0; max-width: none; }
+    /* Colonnes : 1 sélection, 2 code, 3 statut, 4 binôme, 5 titre, 6 variable, 7 ménage, 8 actions. */
+    #queries-table tbody td:nth-child(1) { order: 1; flex: 0 0 auto; padding-top: .3rem; }
+    #queries-table tbody td:nth-child(2) { order: 2; flex: 1 1 0; }
+    #queries-table tbody td:nth-child(8) { order: 3; flex: 0 0 auto; }
+    #queries-table tbody td:nth-child(3) { order: 4; border-top: 1px solid var(--bs-border-color-translucent); margin-top: .3rem; padding-top: .4rem; }
+    #queries-table tbody td:nth-child(5) { order: 5; }
+    #queries-table tbody td:nth-child(4),
+    #queries-table tbody td:nth-child(6) { order: 6; flex-basis: calc(50% - .375rem); }
+    #queries-table tbody td:nth-child(7) { order: 7; }
     #queries-table tbody td:nth-child(1)::before,
     #queries-table tbody td:nth-child(2)::before,
-    #queries-table tbody td:nth-child(13)::before,
-    #queries-table tbody td:nth-child(15)::before { display: none; }
-    #queries-table tbody td:nth-child(15) .btn { padding: .35rem .6rem; }   /* cible tactile */
+    #queries-table tbody td:nth-child(8)::before { display: none; }
+    #queries-table tbody td:nth-child(8) .btn { padding: .35rem .6rem; }   /* cible tactile */
     #queries-table tbody td:nth-child(1) .form-check-input { width: 1.3em; height: 1.3em; }
 
     /* Actions groupées : fixées en bas de l'écran dès qu'une query est sélectionnée. */

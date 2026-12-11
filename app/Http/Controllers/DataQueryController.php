@@ -60,6 +60,8 @@ class DataQueryController extends Controller
         'village' => 'villages.name',
         'cluster' => 'clusters.name',
         'collector' => 'collectors.name',
+        'team' => 'teams.code',
+        'label' => 'data_queries.label',
         'household_code' => 'data_queries.household_code',
         'variable' => 'data_queries.variable',
         'rule_code' => 'data_queries.rule_code',
@@ -123,6 +125,8 @@ class DataQueryController extends Controller
             ->leftJoin('villages', 'villages.id', '=', 'data_queries.village_id')
             ->leftJoin('clusters', 'clusters.id', '=', 'data_queries.cluster_id')
             ->leftJoin('collectors', 'collectors.id', '=', 'data_queries.collector_id')
+            // Binôme de la query (compte ODK qui a soumis), à défaut celui de l'agent.
+            ->leftJoin('teams', 'teams.id', '=', DB::raw('coalesce(data_queries.team_id, collectors.team_id)'))
             ->leftJoin('users as assignees', 'assignees.id', '=', 'data_queries.assigned_to')
             ->leftJoin('users as reviewers', 'reviewers.id', '=', 'data_queries.reviewer_id');
 
@@ -133,7 +137,7 @@ class DataQueryController extends Controller
                 if (($id = DataQuery::idFromCode($search)) !== null) {
                     $q->orWhere('data_queries.id', $id);
                 }
-                foreach (['data_queries.household_code', 'data_queries.variable', 'data_queries.label', 'data_queries.message', 'data_queries.rule_code', 'data_queries.observed_value', 'collectors.name', 'villages.name', 'data_queries.submission_uuid', 'data_queries.odk_key', 'data_queries.odk_parent_key'] as $column) {
+                foreach (['data_queries.household_code', 'data_queries.variable', 'data_queries.label', 'data_queries.message', 'data_queries.rule_code', 'data_queries.observed_value', 'collectors.name', 'teams.code', 'villages.name', 'data_queries.submission_uuid', 'data_queries.odk_key', 'data_queries.odk_parent_key'] as $column) {
                     $q->orWhere($column, 'like', '%'.$search.'%');
                 }
             });
@@ -171,6 +175,7 @@ class DataQueryController extends Controller
             ->get([
                 'data_queries.*', 'hh.odk_key as household_key', 'health_zones.name as zone', 'communes.name as commune', 'villages.name as village',
                 'clusters.name as cluster', 'collectors.name as collector', 'assignees.name as assignee', 'reviewers.name as reviewer',
+                'teams.code as team_code', 'teams.name as team_name',
             ]);
 
         // Barre de progression : mêmes filtres, tous statuts de résolution confondus.
@@ -198,6 +203,8 @@ class DataQueryController extends Controller
                 'village' => $q->village,
                 'cluster' => $q->cluster,
                 'collector' => $q->collector,
+                'team' => $q->team_code,
+                'team_name' => $q->team_name,
                 'household_code' => $q->household_code,
                 'household_url' => $q->household_id ? route('households.show', $q->household_id) : '#',
                 'variable' => $q->variable,

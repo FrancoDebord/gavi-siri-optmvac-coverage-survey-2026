@@ -40,7 +40,7 @@ export default function queriesListPage() {
         serverSide: true,
         processing: true,
         language: { ...LANGUAGE_FR, searchPlaceholder: 'N° query (Q-000123), ménage, variable…' },
-        order: [[10, 'desc']],
+        order: [[1, 'desc']],   // code : les plus récentes d'abord
         // Téléphone : chaque ligne s'affiche en carte (CSS .table-cards), chaque cellule précédée du titre de sa colonne.
         createdRow: (row) => {
             const headers = [...table.querySelectorAll('thead th')].map((th) => th.textContent.trim());
@@ -67,47 +67,33 @@ export default function queriesListPage() {
                 })
                 .catch(() => callback({ draw: request.draw, data: [], recordsTotal: 0, recordsFiltered: 0 }));
         },
+        // Colonnes essentielles ; tout le reste (description, localisation, dates, sévérité, affectation) est sur la fiche.
         columns: [
             { data: 'id', orderable: false, render: (id) => (canProcess ? `<input type="checkbox" class="form-check-input row-select" value="${id}" ${selection.has(String(id)) ? 'checked' : ''} aria-label="Sélectionner">` : '') },
-            {
-                data: 'code',
-                className: 'text-nowrap fw-semibold',
-                render: (v, t, row) => `<a href="${row.url}">${escapeHtml(v)}</a>
-                    <div><span class="badge text-bg-light border font-monospace" title="Règle de qualité violée">${escapeHtml(row.rule_code)}</span></div>
-                    ${row.escalated ? '<div><span class="badge text-bg-info-subtle text-info-emphasis border" title="Observation de supervision envoyée dans les queries">observation</span></div>' : ''}`,
-            },
-            {
-                data: 'label',
-                orderable: false,
-                className: 'col-query-label',
-                render: (v, t, row) => `<div class="fw-semibold">${escapeHtml(v)}</div>
-                    <div class="text-truncate-2 small" title="${escapeHtml(row.message)}">${escapeHtml(row.message)}</div>
-                    ${row.observed ? `<div class="small text-muted">Valeur : ${escapeHtml(row.observed)}</div>` : ''}
-                    ${row.suggestion ? `<div class="small text-muted text-truncate-2" title="${escapeHtml(row.suggestion)}"><i class="bi bi-lightbulb me-1"></i>${escapeHtml(row.suggestion)}</div>` : ''}`,
-            },
-            { data: 'variable', render: (v, t, row) => `<code>${escapeHtml(v ?? '—')}</code>${row.instance ? `<div class="small text-muted">${escapeHtml(row.instance)}</div>` : ''}` },
-            {
-                data: 'household_code',
-                // Identifiants ODK Central : KEY du ménage, puis KEY de l'élément concerné et son PARENT_KEY (absent pour le ménage).
-                render: (v, t, row) => `<a href="${row.household_url}">${escapeHtml(v ?? '—')}</a>
-                    ${row.household_key ? `<div class="small text-break mt-1"><span class="fw-semibold">KEY du ménage</span> <code>${escapeHtml(row.household_key)}</code></div>` : ''}
-                    ${row.odk_key ? `<div class="small text-break"><span class="fw-semibold">KEY</span> <code>${escapeHtml(row.odk_key)}</code></div>` : ''}
-                    ${row.odk_parent_key ? `<div class="small text-break"><span class="fw-semibold">PARENT_KEY</span> <code>${escapeHtml(row.odk_parent_key)}</code></div>` : ''}`,
-            },
-            { data: 'zone' },
-            { data: 'commune' },
-            { data: 'village' },
-            { data: 'cluster' },
-            { data: 'collector' },
-            { data: 'collection_date', className: 'text-nowrap' },
-            { data: 'detected_at', className: 'text-nowrap' },
-            { data: 'severity', render: (v, t, row) => `<span class="badge badge-severity-${v}">${escapeHtml(row.severity_label)}</span>` },
+            { data: 'code', className: 'text-nowrap fw-semibold', render: (v, t, row) => `<a href="${row.url}">${escapeHtml(v)}</a>` },
             {
                 data: 'status',
+                // Résumé : statut de résolution, statut détaillé, valideur désigné, retard.
+                className: 'col-query-status',
                 render: (v, t, row) => `<span class="badge text-bg-${row.status_color}">${escapeHtml(row.resolution_label)}</span>
+                    ${row.overdue ? ' <span class="badge text-bg-danger">en retard</span>' : ''}
                     <div class="small text-muted">${escapeHtml(row.status_label)}${row.resolved_at ? ` · ${escapeHtml(row.resolved_at)}` : ''}</div>
-                    ${row.reviewer ? `<div class="small"><i class="bi bi-patch-check me-1"></i>à valider : ${escapeHtml(row.reviewer)}</div>` : ''}
-                    ${row.assignee ? `<div class="small"><i class="bi bi-person me-1"></i>${escapeHtml(row.assignee)}${row.due_on ? ` · ${escapeHtml(row.due_on)}` : ''}${row.overdue ? ' <span class="badge text-bg-danger">en retard</span>' : ''}</div>` : ''}`,
+                    ${row.reviewer ? `<div class="small"><i class="bi bi-patch-check me-1"></i>à valider : ${escapeHtml(row.reviewer)}</div>` : ''}`,
+            },
+            {
+                data: 'team',
+                className: 'col-query-team',
+                render: (v, t, row) => (v ? `<span class="fw-semibold text-nowrap">Binôme ${escapeHtml(v)}</span>${row.team_name ? `<div class="small text-muted">${escapeHtml(row.team_name)}</div>` : ''}` : '<span class="text-muted">—</span>'),
+            },
+            { data: 'label', className: 'col-query-label fw-semibold', render: (v) => escapeHtml(v) },
+            { data: 'variable', render: (v) => `<code>${escapeHtml(v ?? '—')}</code>` },
+            {
+                data: 'household_code',
+                // Code du ménage, KEY du ménage, puis KEY de l'élément concerné et son PARENT_KEY (absents pour le ménage lui-même).
+                render: (v, t, row) => `<a href="${row.household_url}">${escapeHtml(v ?? '—')}</a>
+                    ${row.household_key ? `<div class="small text-break mt-1"><span class="fw-semibold">KEY du ménage</span> <code>${escapeHtml(row.household_key)}</code></div>` : ''}
+                    ${row.odk_key && row.odk_key !== row.household_key ? `<div class="small text-break"><span class="fw-semibold">KEY</span> <code>${escapeHtml(row.odk_key)}</code></div>` : ''}
+                    ${row.odk_parent_key ? `<div class="small text-break"><span class="fw-semibold">PARENT_KEY</span> <code>${escapeHtml(row.odk_parent_key)}</code></div>` : ''}`,
             },
             {
                 data: 'id',
