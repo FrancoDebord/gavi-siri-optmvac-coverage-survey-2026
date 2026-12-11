@@ -9,11 +9,11 @@
         <button type="button" class="btn btn-sm btn-light" data-copy-link="{{ $query->shareUrl() }}" title="Copier le lien de la query"><i class="bi bi-link-45deg me-1"></i><span>Copier le lien</span></button>
     </x-page-header>
 
-    <div class="row g-3">
+    <div class="row g-3 query-show">
         <div class="col-lg-7">
             @include('queries._focus', ['focus' => $focus])
             <div class="card mb-3">
-                <div class="card-header d-flex justify-content-between align-items-center">
+                <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-1">
                     <span>{{ $query->code }} · {{ $query->label ?? $query->rule_code }} <x-rule-badge :code="$query->rule_code" :name="$query->rule?->name" class="ms-1" /></span>
                     <span class="text-nowrap"><x-severity-badge :severity="$query->severity" /> <x-status-badge :status="$query->status" /></span>
                 </div>
@@ -93,7 +93,7 @@
 
             @if ($photos)
                 <div class="card mb-3">
-                    <div class="card-header d-flex justify-content-between align-items-center">
+                    <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-1">
                         <span><i class="bi bi-camera me-1"></i>Photos {{ $query->rule_code === 'DUP_CARD' ? 'des enfants nés le même jour' : ($query->child ? 'de l\'enfant' : 'du ménage') }}</span>
                         <small class="text-muted fw-normal">Cliquez sur une photo pour l'ouvrir en grand</small>
                     </div>
@@ -313,7 +313,7 @@
             @endif
 
             @if ($options->isNotEmpty() || $user->can('comment', $query))
-                <div class="card mb-3">
+                <div id="query-processing" class="card mb-3">
                     <div class="card-header">{{ $amending ? 'Corriger la réponse du binôme' : 'Traitement' }}</div>
                     <div class="card-body">
                         @if ($query->closes_as === \App\Models\DataQuery::STATUS_UNRESOLVABLE && in_array($query->status, [...\App\Models\DataQuery::RESPONSES, ...\App\Models\DataQuery::AWAITING_FINAL], true))
@@ -585,6 +585,18 @@
                             </li>
                         @endforeach
                     </ul>
+                </div>
+            @endif
+
+            @if ($options->isNotEmpty() || $canAmend)
+                {{-- Téléphone et tablette : le traitement est sous la description, les photos et le contexte ; accès direct. --}}
+                <div class="query-action-bar d-lg-none">
+                    <span class="small text-truncate"><x-status-badge :status="$query->status" /></span>
+                    @if ($options->isNotEmpty())
+                        <a href="#query-processing" class="btn btn-primary btn-sm"><i class="bi bi-check2-square me-1"></i>{{ $options->has(\App\Models\DataQuery::STATUS_VALIDATED) || $options->has(\App\Models\DataQuery::STATUS_SUPERVISED) ? 'Valider / traiter' : 'Traiter' }}</a>
+                    @else
+                        <a href="{{ route('queries.show', [$query, 'corriger' => 1]) }}#query-status-form" class="btn btn-outline-primary btn-sm"><i class="bi bi-pencil me-1"></i>Corriger la réponse</a>
+                    @endif
                 </div>
             @endif
 

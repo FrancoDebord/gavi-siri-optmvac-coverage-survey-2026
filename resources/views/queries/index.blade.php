@@ -117,31 +117,31 @@
 
         <x-query-progress title="Progression de la résolution des erreurs par les binômes (filtres appliqués, tous statuts)" />
 
-        <div id="bulk-bar" class="alert alert-primary d-flex flex-wrap align-items-center justify-content-between gap-2 py-2 d-none">
+        <div id="bulk-bar" class="alert alert-primary bulk-bar d-flex flex-wrap align-items-center justify-content-between gap-2 py-2 d-none">
             <span class="d-flex flex-wrap align-items-center gap-2">
                 <span><strong data-count>0</strong> query(s) sélectionnée(s)</span>
                 {{-- Toute la liste (filtres et recherche affichés, toutes les pages) : ex. toutes les réponses d'un binôme à valider. --}}
                 <button type="button" id="select-list" class="btn btn-sm btn-link p-0">Sélectionner toute la liste (<span data-list-total>…</span>)</button>
                 <button type="button" id="select-none" class="btn btn-sm btn-link p-0 text-secondary">Tout désélectionner</button>
             </span>
-            <span class="d-flex gap-2">
+            <span class="d-flex flex-wrap gap-2">
                 @can('assign queries')
                     <button id="bulk-assign" class="btn btn-sm btn-outline-primary"><i class="bi bi-person-check me-1"></i>Affecter</button>
                 @endcan
                 @can('validate queries')
                     <button id="bulk-review" class="btn btn-sm btn-outline-primary"><i class="bi bi-patch-check me-1"></i>Confier la validation</button>
                 @endcan
-                <button id="bulk-status" class="btn btn-sm btn-primary"><i class="bi bi-pencil-square me-1"></i>Répondre / valider / commenter</button>
+                <button id="bulk-status" class="btn btn-sm btn-primary"><i class="bi bi-pencil-square me-1"></i>Répondre / valider<span class="d-none d-sm-inline"> / commenter</span></button>
             </span>
         </div>
 
         <div class="card">
             <div class="card-body">
                 <div class="table-responsive">
-                    <table id="queries-table" class="table table-sm table-hover w-100">
+                    <table id="queries-table" class="table table-sm table-hover w-100 table-cards">
                         <thead class="table-light">
                         <tr>
-                            <th>@can('process queries')<input type="checkbox" id="select-all" class="form-check-input" aria-label="Tout sélectionner">@endcan</th>
+                            <th>@can('process queries')<label class="d-inline-flex align-items-center gap-2 mb-0"><input type="checkbox" id="select-all" class="form-check-input" aria-label="Tout sélectionner"><span class="d-md-none small fw-normal">Tout sélectionner (page)</span></label>@endcan</th>
                             <th>Code</th><th>Libellé et description</th><th>Variable</th><th>Ménage</th><th>Zone</th><th>Commune</th><th>Village</th><th>Grappe</th><th>Agent</th>
                             <th>Collecte</th><th>Générée</th><th>Sévérité</th><th>Résolution</th><th></th>
                         </tr>
@@ -154,7 +154,7 @@
 
     @can('export data')
         <div class="modal fade" id="export-modal" tabindex="-1" aria-labelledby="export-modal-title" aria-hidden="true">
-            <div class="modal-dialog">
+            <div class="modal-dialog modal-fullscreen-sm-down">
                 <form id="export-form" class="modal-content" action="{{ route('queries.export') }}">
                     <div class="modal-header">
                         <h2 class="modal-title fs-5" id="export-modal-title">Exporter les queries</h2>
@@ -196,7 +196,7 @@
 
     @if (auth()->user()->can('process queries') || auth()->user()->can('validate queries') || auth()->user()->can('review queries'))
         <div class="modal fade" id="status-modal" tabindex="-1" aria-labelledby="status-modal-title" aria-hidden="true">
-            <div class="modal-dialog">
+            <div class="modal-dialog modal-fullscreen-sm-down">
                 <form class="modal-content">
                     <div class="modal-header">
                         <h2 class="modal-title fs-5" id="status-modal-title">Traiter <span data-selection-count>1</span> query(s)</h2>
@@ -247,7 +247,7 @@
 
     @can('validate queries')
         <div class="modal fade" id="review-modal" tabindex="-1" aria-labelledby="review-modal-title" aria-hidden="true">
-            <div class="modal-dialog">
+            <div class="modal-dialog modal-fullscreen-sm-down">
                 <form class="modal-content">
                     <div class="modal-header">
                         <h2 class="modal-title fs-5" id="review-modal-title">Confier la validation de <span data-selection-count>1</span> query(s)</h2>
@@ -276,7 +276,7 @@
 
     @can('assign queries')
         <div class="modal fade" id="assign-modal" tabindex="-1" aria-labelledby="assign-modal-title" aria-hidden="true">
-            <div class="modal-dialog">
+            <div class="modal-dialog modal-fullscreen-sm-down">
                 <form class="modal-content">
                     <div class="modal-header">
                         <h2 class="modal-title fs-5" id="assign-modal-title">Affecter <span data-selection-count>1</span> query(s)</h2>

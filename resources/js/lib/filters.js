@@ -74,8 +74,18 @@ export function initFilterBar(form, onChange) {
         });
     }
 
+    // Nombre de filtres choisis (hors filtres verrouillés par le périmètre), affiché sur le bouton des filtres (téléphone).
+    const badge = form.querySelector('[data-filter-count]');
+    const updateCount = () => {
+        if (!badge) return;
+        const count = fields().filter((el) => !el.disabled && el.value !== '').length;
+        badge.textContent = count;
+        badge.classList.toggle('d-none', count === 0);
+    };
+
     let timer = null;
     const emit = () => {
+        updateCount();
         clearTimeout(timer);
         timer = setTimeout(() => {
             write(storageKey, values());
@@ -122,6 +132,7 @@ export function initFilterBar(form, onChange) {
     });
 
     const ready = loadOptions().catch(() => null);
+    ready.then(updateCount);
 
     return { values, ready };
 }

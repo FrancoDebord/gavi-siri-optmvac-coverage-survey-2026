@@ -8,7 +8,12 @@
     (en tenant compte du périmètre de l'utilisateur) ; les valeurs sont mémorisées par page.
 --}}
 <form id="filter-bar" class="card filter-bar mb-3" data-storage-key="{{ $storageKey }}" data-options-url="{{ route('filters.options') }}">
-    <div class="card-body py-2">
+    {{-- Téléphone : filtres repliés derrière un bouton (nombre de filtres actifs), toujours dépliés à partir de md. --}}
+    <button type="button" class="btn btn-sm btn-light w-100 d-flex d-md-none justify-content-between align-items-center rounded-bottom-0" data-bs-toggle="collapse" data-bs-target="#filter-bar-body" aria-expanded="false" aria-controls="filter-bar-body">
+        <span><i class="bi bi-funnel me-1"></i>Filtres <span class="badge rounded-pill text-bg-primary d-none" data-filter-count></span></span>
+        <i class="bi bi-chevron-down"></i>
+    </button>
+    <div id="filter-bar-body" class="card-body py-2 collapse d-md-block">
         <div class="row g-2 align-items-end">
             <div class="col-6 col-md-4 col-xl-2">
                 <label class="form-label small mb-0" for="f-zone">Zone sanitaire</label>

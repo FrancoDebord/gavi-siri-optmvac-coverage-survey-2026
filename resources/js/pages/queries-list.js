@@ -41,6 +41,13 @@ export default function queriesListPage() {
         processing: true,
         language: { ...LANGUAGE_FR, searchPlaceholder: 'N° query (Q-000123), ménage, variable…' },
         order: [[10, 'desc']],
+        // Téléphone : chaque ligne s'affiche en carte (CSS .table-cards), chaque cellule précédée du titre de sa colonne.
+        createdRow: (row) => {
+            const headers = [...table.querySelectorAll('thead th')].map((th) => th.textContent.trim());
+            row.querySelectorAll('td').forEach((td, i) => {
+                if (headers[i]) td.dataset.label = headers[i];
+            });
+        },
         ajax: (request, callback) => {
             const params = new URLSearchParams({
                 draw: request.draw,
