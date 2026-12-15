@@ -27,6 +27,12 @@ class DocumentSpaceTeam extends Model
         return array_values(array_filter(array_map('trim', explode(',', (string) $this->members))));
     }
 
+    /** Clé de rapprochement d'une personne (membre ou nom saisi) : minuscules, espaces réduits. */
+    public static function personKey(string $name): string
+    {
+        return mb_strtolower(preg_replace('/\s+/u', ' ', trim($name)));
+    }
+
     /** Libellé proposé à l'agent : nom du binôme et membres. */
     public function label(): string
     {

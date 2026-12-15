@@ -92,25 +92,36 @@ class DocumentSpaceController extends Controller
             }
         }
 
-        // Autres projets : suivi par binôme de l'espace (dernier document de chaque type, agents qui ont déposé).
+        // Autres projets : suivi individuel par binôme de l'espace (facture et rapport de chaque membre, plus les
+        // personnes hors liste qui ont déposé sous ce binôme).
         $teams = $space->linked_to_survey ? collect() : $space->teams()->withCount('documents')->get();
         $teamTracking = collect();
         if ($teams->isNotEmpty()) {
             $byTeam = $space->documents()->whereNotNull('space_team_id')->orderBy('id')
                 ->get(['id', 'space_team_id', 'author_name', 'type', 'status', 'created_at'])->groupBy('space_team_id');
-            $teamTracking = $teams->map(function (DocumentSpaceTeam $team) use ($byTeam) {
-                $docs = $byTeam->get($team->id, collect());
-                $row = ['team' => $team, 'authors' => $docs->pluck('author_name')->filter()->unique()->values()];
-                foreach (array_keys(AgentDocument::TYPES) as $type) {
-                    $ofType = $docs->where('type', $type);
-                    $row[$type] = $ofType->isEmpty() ? null : ['count' => $ofType->count(), 'status' => $ofType->last()->status, 'at' => $ofType->last()->created_at];
+            $teamTracking = $teams->map(function (DocumentSpaceTeam $team) use ($byTeam, $filters) {
+                $byPerson = $byTeam->get($team->id, collect())->groupBy(fn (AgentDocument $d) => DocumentSpaceTeam::personKey((string) $d->author_name));
+                $people = collect($team->memberList())->mapWithKeys(fn ($name) => [DocumentSpaceTeam::personKey($name) => ['name' => $name, 'listed' => true]]);
+                foreach ($byPerson as $key => $docs) {
+                    if (! $people->has($key)) {
+                        $people[$key] = ['name' => $docs->first()->author_name ?: 'Nom non renseigné', 'listed' => false];
+                    }
+                }
+                $people = $people->map(function (array $person, string $key) use ($byPerson) {
+                    $docs = $byPerson->get($key, collect());
+                    foreach (array_keys(AgentDocument::TYPES) as $type) {
+                        $ofType = $docs->where('type', $type);
+                        $person[$type] = $ofType->isEmpty() ? null : ['count' => $ofType->count(), 'status' => $ofType->last()->status, 'at' => $ofType->last()->created_at];
+                    }
+
+                    return $person;
+                })->values();
+                if ($filters['incomplets']) {
+                    $people = $people->filter(fn ($row) => ! $row['facture'] || ! $row['rapport'] || $row['facture']['status'] === AgentDocument::STATUS_REDO || $row['rapport']['status'] === AgentDocument::STATUS_REDO)->values();
                 }
 
-                return $row;
-            });
-            if ($filters['incomplets']) {
-                $teamTracking = $teamTracking->filter(fn ($row) => ! $row['facture'] || ! $row['rapport'] || $row['facture']['status'] === AgentDocument::STATUS_REDO || $row['rapport']['status'] === AgentDocument::STATUS_REDO);
-            }
+                return ['team' => $team, 'people' => $people];
+            })->filter(fn ($row) => ! $filters['incomplets'] || $row['people']->isNotEmpty() || ! $row['team']->memberList());
         }
 
         return view('documents.show', [
@@ -438,6 +449,7 @@ class DocumentSpaceController extends Controller
             'collector_id' => $request->integer('collector_id') ?: null,
             'health_zone_id' => $request->integer('health_zone_id') ?: null,
             'space_team_id' => $request->integer('space_team_id') ?: null,
+            'author' => $request->integer('space_team_id') ? (mb_substr(trim((string) $request->input('author')), 0, 120) ?: null) : null,
             'incomplets' => $request->boolean('incomplets'),
         ];
     }
@@ -450,7 +462,8 @@ class DocumentSpaceController extends Controller
             ->when($filters['status'], fn ($q, $status) => $q->where('status', $status))
             ->when($filters['collector_id'], fn ($q, $id) => $q->where('collector_id', $id))
             ->when($filters['health_zone_id'], fn ($q, $zone) => $q->whereHas('collector', fn (Builder $c) => $c->where('health_zone_id', $zone)))
-            ->when($filters['space_team_id'], fn ($q, $team) => $q->where('space_team_id', $team));
+            ->when($filters['space_team_id'], fn ($q, $team) => $q->where('space_team_id', $team))
+            ->when($filters['author'], fn ($q, $name) => $q->whereRaw('lower(trim(author_name)) = ?', [mb_strtolower($name)]));
     }
 
     private function validated(Request $request): array

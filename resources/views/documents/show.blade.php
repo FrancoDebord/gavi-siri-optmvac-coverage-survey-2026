@@ -18,7 +18,7 @@
             <div class="card-body">
                 <form method="POST" action="{{ route('document-spaces.email', $space) }}" class="row g-3">
                     @csrf
-                    @foreach (\Illuminate\Support\Arr::only($query, ['status', 'collector_id', 'health_zone_id', 'space_team_id']) as $key => $value)<input type="hidden" name="{{ $key }}" value="{{ $value }}">@endforeach
+                    @foreach (\Illuminate\Support\Arr::only($query, ['status', 'collector_id', 'health_zone_id', 'space_team_id', 'author']) as $key => $value)<input type="hidden" name="{{ $key }}" value="{{ $value }}">@endforeach
                     {{-- Documents à envoyer : factures, rapports ou les deux (choix initial : filtre « type » de la liste). --}}
                     @php($mailType = (string) old('type', $filters['type'] ?? ''))
                     <fieldset class="col-12">
@@ -175,15 +175,16 @@
 
     {{-- Autres projets : binômes propres à l'espace (création, membres) et suivi de leurs dépôts --}}
     @unless ($space->linked_to_survey)
-        @php($teamsComplete = $teamTracking->filter(fn ($r) => $r['facture'] && $r['rapport'])->count())
+        @php($people = $teamTracking->flatMap(fn ($r) => $r['people']))
+        @php($peopleComplete = $people->filter(fn ($p) => $p['facture'] && $p['rapport'])->count())
         <div class="card mb-3" id="binomes">
             <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
                 <span><i class="bi bi-people me-1"></i>Binômes du projet
-                    @if ($teams->isNotEmpty() && ! $filters['incomplets'])<span class="text-muted small ms-1">{{ $teamsComplete }} / {{ $teams->count() }} avec facture et rapport</span>@endif</span>
+                    @if ($people->isNotEmpty() && ! $filters['incomplets'])<span class="text-muted small ms-1">{{ $peopleComplete }} / {{ $people->count() }} personne(s) avec facture et rapport</span>@endif</span>
                 <div class="d-flex flex-wrap align-items-center gap-2">
                     @if ($teams->isNotEmpty())
                         <form method="GET" action="#binomes" class="mb-0">
-                            @foreach (\Illuminate\Support\Arr::only($query, ['type', 'status', 'space_team_id']) as $key => $value)<input type="hidden" name="{{ $key }}" value="{{ $value }}">@endforeach
+                            @foreach (\Illuminate\Support\Arr::only($query, ['type', 'status', 'space_team_id', 'author']) as $key => $value)<input type="hidden" name="{{ $key }}" value="{{ $value }}">@endforeach
                             <div class="form-check form-switch mb-0">
                                 <input id="incomplets-binomes" name="incomplets" type="checkbox" value="1" class="form-check-input" onchange="this.form.submit()" @checked($filters['incomplets'])>
                                 <label for="incomplets-binomes" class="form-check-label small">Dossiers incomplets seulement</label>
@@ -202,32 +203,22 @@
                     <textarea id="teams" name="teams" rows="4" maxlength="20000" required class="form-control font-monospace small @error('teams') is-invalid @enderror"
                               placeholder="Binôme 1 : Jean Dossou, Awa Koné&#10;Binôme 2 : Paul Agbo, Rita Houngbo">{{ old('teams') }}</textarea>
                     @error('teams')<div class="invalid-feedback">{{ $message }}</div>@enderror
-                    <div class="form-text mb-2">Collez la liste depuis Excel ou WhatsApp. Un binôme déjà créé (même nom) reçoit les membres indiqués. L'agent choisit son binôme au dépôt : le choix devient obligatoire dès qu'un binôme existe.</div>
+                    <div class="form-text mb-2">Collez la liste depuis Excel ou WhatsApp. Un binôme déjà créé (même nom) reçoit les membres indiqués. Au dépôt, chaque membre choisit son nom et envoie sa propre facture et son propre rapport ; une personne hors liste choisit son binôme et saisit son nom.</div>
                     <button class="btn btn-sm btn-primary"><i class="bi bi-check-lg me-1"></i>Enregistrer les binômes</button>
                 </form>
             </div>
             @if ($teams->isNotEmpty())
                 <div class="card-body p-0 table-responsive" style="max-height: 420px">
                     <table class="table table-sm table-hover align-middle mb-0">
-                        <thead class="table-light sticky-top"><tr><th>Binôme</th><th>Membres</th><th>Déposé par</th>@foreach (\App\Models\AgentDocument::TYPES as $label)<th>{{ $label }}</th>@endforeach<th class="text-end">Actions</th></tr></thead>
+                        <thead class="table-light sticky-top"><tr><th>Membre</th>@foreach (\App\Models\AgentDocument::TYPES as $label)<th>{{ $label }}</th>@endforeach<th class="text-end">Actions</th></tr></thead>
                         <tbody>
                             @forelse ($teamTracking as $row)
                                 @php($team = $row['team'])
-                                <tr>
-                                    <td class="text-nowrap"><a href="{{ route('document-spaces.show', [$space, 'space_team_id' => $team->id]) }}" title="Documents du binôme">{{ $team->name }}</a>
-                                        <span class="text-muted small">({{ $team->documents_count }})</span></td>
-                                    <td class="small">{{ $team->members ?: '—' }}</td>
-                                    <td class="small">{{ $row['authors']->implode(', ') ?: '—' }}</td>
-                                    @foreach (array_keys(\App\Models\AgentDocument::TYPES) as $type)
-                                        <td>
-                                            @if ($row[$type])
-                                                <x-agent-document-status :status="$row[$type]['status']" />
-                                                <span class="small text-muted">{{ $row[$type]['at']->format('d/m') }}{{ $row[$type]['count'] > 1 ? ' · '.$row[$type]['count'].' fichiers' : '' }}</span>
-                                            @else
-                                                <span class="badge text-bg-warning">Manquant</span>
-                                            @endif
-                                        </td>
-                                    @endforeach
+                                <tr class="table-light">
+                                    <td colspan="{{ 1 + count(\App\Models\AgentDocument::TYPES) }}" class="fw-semibold">
+                                        <i class="bi bi-people me-1"></i><a href="{{ route('document-spaces.show', [$space, 'space_team_id' => $team->id]) }}" title="Documents du binôme">{{ $team->name }}</a>
+                                        <span class="text-muted small fw-normal">· {{ count($team->memberList()) }} membre(s) · {{ $team->documents_count }} document(s)</span>
+                                    </td>
                                     <td class="text-end text-nowrap">
                                         <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-toggle="collapse" data-bs-target="#team-edit-{{ $team->id }}" title="Modifier le binôme"><i class="bi bi-pencil"></i></button>
                                         <form method="POST" action="{{ route('document-spaces.teams.destroy', [$space, $team]) }}" class="d-inline"
@@ -237,8 +228,28 @@
                                         </form>
                                     </td>
                                 </tr>
+                                @forelse ($row['people'] as $person)
+                                    <tr>
+                                        <td class="ps-4"><a href="{{ route('document-spaces.show', [$space, 'space_team_id' => $team->id, 'author' => $person['name']]) }}" title="Documents de {{ $person['name'] }}">{{ $person['name'] }}</a>
+                                            @unless ($person['listed'])<span class="badge text-bg-light border ms-1" title="Nom saisi au dépôt, absent de la liste des membres">hors liste</span>@endunless</td>
+                                        @foreach (array_keys(\App\Models\AgentDocument::TYPES) as $type)
+                                            <td>
+                                                @if ($person[$type])
+                                                    <x-agent-document-status :status="$person[$type]['status']" />
+                                                    <span class="small text-muted">{{ $person[$type]['at']->format('d/m') }}{{ $person[$type]['count'] > 1 ? ' · '.$person[$type]['count'].' fichiers' : '' }}</span>
+                                                @else
+                                                    <span class="badge text-bg-warning">Manquant</span>
+                                                @endif
+                                            </td>
+                                        @endforeach
+                                        <td></td>
+                                    </tr>
+                                @empty
+                                    <tr><td colspan="{{ 2 + count(\App\Models\AgentDocument::TYPES) }}" class="ps-4 small text-muted">
+                                        {{ $team->memberList() ? 'Dossiers complets.' : 'Aucun membre renseigné : ajoutez les membres (crayon) pour suivre la facture et le rapport de chacun.' }}</td></tr>
+                                @endforelse
                                 <tr id="team-edit-{{ $team->id }}" class="collapse">
-                                    <td colspan="{{ 4 + count(\App\Models\AgentDocument::TYPES) }}">
+                                    <td colspan="{{ 2 + count(\App\Models\AgentDocument::TYPES) }}">
                                         <form method="POST" action="{{ route('document-spaces.teams.update', [$space, $team]) }}" class="row g-2 align-items-end">
                                             @csrf @method('PUT')
                                             <div class="col-md-3">
@@ -254,7 +265,7 @@
                                     </td>
                                 </tr>
                             @empty
-                                <tr><td colspan="{{ 4 + count(\App\Models\AgentDocument::TYPES) }}" class="text-center text-muted py-3">Tous les dossiers sont complets.</td></tr>
+                                <tr><td colspan="{{ 2 + count(\App\Models\AgentDocument::TYPES) }}" class="text-center text-muted py-3">Tous les dossiers sont complets.</td></tr>
                             @endforelse
                         </tbody>
                     </table>
@@ -323,6 +334,10 @@
             </span>
             <form method="GET" class="d-flex flex-wrap align-items-center gap-2">
                 @if ($filters['health_zone_id'])<input type="hidden" name="health_zone_id" value="{{ $filters['health_zone_id'] }}">@endif
+                @if ($filters['author'])
+                    <input type="hidden" name="author" value="{{ $filters['author'] }}">
+                    <span class="badge text-bg-primary">{{ $filters['author'] }}</span>
+                @endif
                 @if ($teams->isNotEmpty())
                     <select name="space_team_id" class="form-select form-select-sm w-auto" onchange="this.form.submit()" aria-label="Binôme">
                         <option value="">Tous les binômes</option>

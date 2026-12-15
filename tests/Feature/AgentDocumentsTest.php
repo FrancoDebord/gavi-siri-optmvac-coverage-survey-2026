@@ -153,25 +153,38 @@ class AgentDocumentsTest extends TestCase
         // Espace de l'enquête : pas de binômes propres.
         $this->actingAs($pi)->post(route('document-spaces.teams.store', $this->space()), ['teams' => 'X'])->assertNotFound();
 
-        // Dépôt : binôme obligatoire, et seulement un binôme de cet espace.
+        // Dépôt : chacun choisit son nom parmi les membres (ou binôme + nom libre), seulement dans cet espace.
         auth()->logout();
         $this->unlock($space);
         $url = route('documents.public.show', $space->token);
-        $this->get($url)->assertSee('Votre binôme')->assertSee('Binôme A · Jean Dossou, Rita Agbo');
-        $this->from($url)->post(route('documents.public.upload', $space->token), ['author_name' => 'Jean Dossou', 'type' => 'facture', 'files' => [$this->pdf()]])
+        $this->get($url)->assertSee('Votre nom')->assertSee('Rita Agbo · Binôme A')->assertSee('Vous n\'êtes pas dans la liste', false);
+        $this->from($url)->post(route('documents.public.upload', $space->token), ['type' => 'facture', 'files' => [$this->pdf()]])
+            ->assertSessionHasErrors('member');
+        $this->from($url)->post(route('documents.public.upload', $space->token), ['author_name' => 'Hors liste', 'type' => 'facture', 'files' => [$this->pdf()]])
             ->assertSessionHasErrors('space_team_id');
-        $other = $this->space(['linked_to_survey' => false])->teams()->create(['name' => 'Ailleurs']);
-        $this->from($url)->post(route('documents.public.upload', $space->token), ['author_name' => 'Jean Dossou', 'space_team_id' => $other->id, 'type' => 'facture', 'files' => [$this->pdf()]])
+        $this->from($url)->post(route('documents.public.upload', $space->token), ['member' => $a->id.'|5', 'type' => 'facture', 'files' => [$this->pdf()]])
+            ->assertSessionHasErrors('member');
+        $other = $this->space(['linked_to_survey' => false])->teams()->create(['name' => 'Ailleurs', 'members' => 'X']);
+        $this->from($url)->post(route('documents.public.upload', $space->token), ['member' => $other->id.'|0', 'type' => 'facture', 'files' => [$this->pdf()]])
+            ->assertSessionHasErrors('member');
+        $this->from($url)->post(route('documents.public.upload', $space->token), ['author_name' => 'X', 'space_team_id' => $other->id, 'type' => 'facture', 'files' => [$this->pdf()]])
             ->assertSessionHasErrors('space_team_id');
-        $this->post(route('documents.public.upload', $space->token), ['author_name' => 'Jean Dossou', 'space_team_id' => $a->id, 'type' => 'facture', 'files' => [$this->pdf()]])
-            ->assertSessionHasNoErrors();
+
+        // Jean : facture et rapport ; Rita : facture seulement ; Sena : hors liste, rapport du binôme B.
+        foreach ([['member' => $a->id.'|0', 'type' => 'facture'], ['member' => $a->id.'|0', 'type' => 'rapport'], ['member' => $a->id.'|1', 'type' => 'facture'],
+            ['space_team_id' => $b->id, 'author_name' => 'Sena Houssou', 'type' => 'rapport']] as $upload) {
+            $this->post(route('documents.public.upload', $space->token), $upload + ['files' => [$this->pdf()]])->assertSessionHasNoErrors();
+        }
         $document = AgentDocument::firstOrFail();
-        $this->assertSame([$a->id, 'Binôme A'], [$document->space_team_id, $document->teamLabel()]);
+        $this->assertSame([$a->id, 'Jean Dossou', 'Binôme A'], [$document->space_team_id, $document->author_name, $document->teamLabel()]);
         $this->assertSame('Binome-A/Jean-Dossou', $document->folderName());
 
-        // Suivi par binôme, filtre, modification et suppression (documents conservés).
-        $this->actingAs($pi)->get($show)->assertSee('0 / 2 avec facture et rapport')->assertSee('Jean Dossou');
-        $this->actingAs($pi)->get(route('document-spaces.show', [$space, 'space_team_id' => $b->id]))->assertSee('Aucun document pour ces filtres');
+        // Suivi individuel : chaque membre a sa ligne (facture et rapport), filtre par personne.
+        $this->actingAs($pi)->get($show)->assertSee('1 / 3 personne(s) avec facture et rapport')->assertSee('Sena Houssou')->assertSee('hors liste');
+        $this->actingAs($pi)->get(route('document-spaces.show', [$space, 'incomplets' => 1]))->assertSee('Rita Agbo')->assertSee('Sena Houssou')
+            ->assertDontSee('Documents de Jean Dossou');
+        $this->assertSame(2, $this->actingAs($pi)->get(route('document-spaces.show', [$space, 'space_team_id' => $a->id, 'author' => 'jean dossou']))->viewData('documents')->total());
+        $this->actingAs($pi)->get(route('document-spaces.show', [$space, 'space_team_id' => $b->id, 'type' => 'facture']))->assertSee('Aucun document pour ces filtres');
         $this->actingAs($pi)->put(route('document-spaces.teams.update', [$space, $b]), ['name' => 'Binôme A'])->assertSessionHasErrors('name');
         $this->actingAs($pi)->put(route('document-spaces.teams.update', [$space, $b]), ['name' => 'Binôme C', 'members' => 'Paul, Paul , Rita'])->assertSessionHasNoErrors();
         $this->assertSame(['Binôme C', 'Paul, Rita'], [$b->fresh()->name, $b->fresh()->members]);

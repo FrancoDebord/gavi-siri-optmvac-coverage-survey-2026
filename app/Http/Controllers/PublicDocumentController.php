@@ -12,6 +12,7 @@ use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 
 /**
@@ -19,7 +20,7 @@ use Illuminate\View\View;
  * appareil (session). L'agent choisit son nom, le type de document et dépose ses fichiers. Il ne revoit que les
  * documents déposés depuis cet appareil (noms et statut, sans téléchargement) : les documents des autres agents ne
  * sont visibles que des gestionnaires. Hors enquête, si le gestionnaire a défini les binômes du projet, l'agent
- * choisit aussi son binôme.
+ * choisit son nom parmi leurs membres (ou son binôme et un nom libre) : chacun dépose sa facture et son rapport.
  */
 class PublicDocumentController extends Controller
 {
@@ -85,9 +86,11 @@ class PublicDocumentController extends Controller
                 Rule::requiredIf($linked && ! $request->filled('author_name')), 'nullable', 'integer',
                 Rule::exists('collectors', 'id')->where('is_active', true)->when($teamId, fn ($rule) => $rule->where('team_id', $teamId)),
             ],
-            'author_name' => [Rule::requiredIf(! $linked || ! $request->filled('collector_id')), 'nullable', 'string', 'max:120'],
-            // Autre projet avec binômes : binôme de l'espace obligatoire.
-            'space_team_id' => [Rule::requiredIf($withTeams), 'nullable', 'integer', Rule::exists('document_space_teams', 'id')->where('document_space_id', $space->id)],
+            // Autre projet avec binômes : son nom parmi les membres d'un binôme (« id du binôme|rang du membre »), ou
+            // binôme et nom libre pour une personne hors liste. Chacun dépose sa propre facture et son propre rapport.
+            'member' => [Rule::requiredIf($withTeams && ! $request->filled('author_name')), 'nullable', 'string', 'max:20'],
+            'author_name' => [Rule::requiredIf($linked ? ! $request->filled('collector_id') : ! $request->filled('member')), 'nullable', 'string', 'max:120'],
+            'space_team_id' => [Rule::requiredIf($withTeams && ! $request->filled('member')), 'nullable', 'integer', Rule::exists('document_space_teams', 'id')->where('document_space_id', $space->id)],
             'type' => ['required', Rule::in(array_keys(AgentDocument::TYPES))],
             'comment' => ['nullable', 'string', 'max:500'],
             'files' => ['required', 'array', 'min:1', 'max:'.self::MAX_FILES],
@@ -97,14 +100,24 @@ class PublicDocumentController extends Controller
             ],
         ], [
             'collector_id.required' => 'Choisissez votre nom dans la liste (ou saisissez-le plus bas si vous n\'y êtes pas).',
+            'member.required' => 'Choisissez votre nom dans la liste (ou saisissez-le plus bas si vous n\'y êtes pas).',
             'space_team_id.required' => 'Choisissez votre binôme.',
             'files.*.extensions' => 'Format non accepté : PDF, photo (JPEG, PNG, WebP), Word ou Excel.',
             'files.*.mimetypes' => 'Format non accepté : PDF, photo (JPEG, PNG, WebP), Word ou Excel.',
             'files.*.max' => 'Fichier trop lourd (maximum '.round(PublicPhotoController::maxKilobytes() / 1024, 1).' Mo).',
             'files.max' => 'Au plus '.self::MAX_FILES.' fichiers par envoi.',
-        ], ['collector_id' => 'agent', 'author_name' => 'nom', 'space_team_id' => 'binôme', 'type' => 'type de document', 'comment' => 'commentaire', 'files' => 'fichiers']);
+        ], ['collector_id' => 'agent', 'author_name' => 'nom', 'member' => 'nom', 'space_team_id' => 'binôme', 'type' => 'type de document', 'comment' => 'commentaire', 'files' => 'fichiers']);
 
         $collector = $linked && ! empty($data['collector_id']) ? Collector::find($data['collector_id']) : null;
+        if ($withTeams && ! empty($data['member'])) {
+            [$spaceTeamId, $rank] = array_pad(explode('|', $data['member'], 2), 2, '');
+            $name = $space->teams()->find((int) $spaceTeamId)?->memberList()[(int) $rank] ?? null;
+            if ($name === null || ! ctype_digit($rank)) {
+                throw ValidationException::withMessages(['member' => 'Choisissez votre nom dans la liste.']);
+            }
+            $data['space_team_id'] = (int) $spaceTeamId;
+            $data['author_name'] = $name;
+        }
         $ids = [];
         foreach ($data['files'] as $file) {
             $ids[] = $this->store($space, $file, [

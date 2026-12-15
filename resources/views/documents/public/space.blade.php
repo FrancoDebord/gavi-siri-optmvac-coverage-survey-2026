@@ -40,22 +40,52 @@
                             </div>
                         @else
                             @if ($teams->isNotEmpty())
+                                {{-- Chaque membre du binôme dépose sa propre facture et son propre rapport. --}}
+                                @php($fallback = old('space_team_id') || $errors->hasAny(['space_team_id', 'author_name']))
                                 <div class="col-12">
-                                    <label for="space_team_id" class="form-label">Votre binôme <span class="text-danger">*</span></label>
-                                    <select id="space_team_id" name="space_team_id" required class="form-select @error('space_team_id') is-invalid @enderror" data-search="true">
-                                        <option value="">Choisir votre binôme…</option>
+                                    <label for="member" class="form-label">Votre nom <span class="text-danger">*</span></label>
+                                    <select id="member" name="member" class="form-select @error('member') is-invalid @enderror" data-search="true">
+                                        <option value="">Choisir votre nom…</option>
                                         @foreach ($teams as $team)
-                                            <option value="{{ $team->id }}" @selected(old('space_team_id') == $team->id)>{{ $team->label() }}</option>
+                                            @if ($team->memberList())
+                                                <optgroup label="{{ $team->name }}">
+                                                    @foreach ($team->memberList() as $rank => $member)
+                                                        <option value="{{ $team->id }}|{{ $rank }}" @selected(old('member') === $team->id.'|'.$rank)>{{ $member }} · {{ $team->name }}</option>
+                                                    @endforeach
+                                                </optgroup>
+                                            @endif
                                         @endforeach
                                     </select>
-                                    @error('space_team_id')<div class="invalid-feedback">{{ $message }}</div>@enderror
+                                    @error('member')<div class="invalid-feedback">{{ $message }}</div>@enderror
+                                    <div class="form-text">Chaque membre du binôme dépose sa propre facture et son propre rapport.</div>
+                                    <details class="mt-2" @if ($fallback) open @endif>
+                                        <summary class="small text-muted">Vous n'êtes pas dans la liste ?</summary>
+                                        <div class="row g-2 mt-1">
+                                            <div class="col-sm-5">
+                                                <label for="space_team_id" class="form-label small mb-0">Votre binôme</label>
+                                                <select id="space_team_id" name="space_team_id" class="form-select @error('space_team_id') is-invalid @enderror">
+                                                    <option value="">Choisir votre binôme…</option>
+                                                    @foreach ($teams as $team)
+                                                        <option value="{{ $team->id }}" @selected(old('space_team_id') == $team->id)>{{ $team->name }}</option>
+                                                    @endforeach
+                                                </select>
+                                                @error('space_team_id')<div class="invalid-feedback">{{ $message }}</div>@enderror
+                                            </div>
+                                            <div class="col-sm-7">
+                                                <label for="author_name" class="form-label small mb-0">Votre nom et prénom</label>
+                                                <input id="author_name" name="author_name" type="text" maxlength="120" class="form-control @error('author_name') is-invalid @enderror" value="{{ old('author_name') }}">
+                                                @error('author_name')<div class="invalid-feedback">{{ $message }}</div>@enderror
+                                            </div>
+                                        </div>
+                                    </details>
+                                </div>
+                            @else
+                                <div class="col-12">
+                                    <label for="author_name" class="form-label">Votre nom et prénom <span class="text-danger">*</span></label>
+                                    <input id="author_name" name="author_name" type="text" maxlength="120" required class="form-control @error('author_name') is-invalid @enderror" value="{{ old('author_name') }}">
+                                    @error('author_name')<div class="invalid-feedback">{{ $message }}</div>@enderror
                                 </div>
                             @endif
-                            <div class="col-12">
-                                <label for="author_name" class="form-label">Votre nom et prénom <span class="text-danger">*</span></label>
-                                <input id="author_name" name="author_name" type="text" maxlength="120" required class="form-control @error('author_name') is-invalid @enderror" value="{{ old('author_name') }}">
-                                @error('author_name')<div class="invalid-feedback">{{ $message }}</div>@enderror
-                            </div>
                         @endif
 
                         <div class="col-12">
