@@ -441,7 +441,7 @@
                                                 @foreach ($correctionField['not_received'] as $k => $dose)
                                                     <div class="form-check">
                                                         <input class="form-check-input" type="radio" name="pair_choice" id="pair-not-{{ $k }}" value="not:{{ $k }}" required @checked(($previous['pair'] ?? null) === 'not:'.$k)>
-                                                        <label class="form-check-label" for="pair-not-{{ $k }}"><strong>{{ $dose['label'] }}</strong> n'a pas été reçu (confirmé sur le carnet)</label>
+                                                        <label class="form-check-label" for="pair-not-{{ $k }}">@if ($notReceivedLabel = \App\Services\Quality\DoseNotReceived::LABELS[$query->rule_code] ?? null){{ $notReceivedLabel }}@else<strong>{{ $dose['label'] }}</strong> n'a pas été reçu (confirmé sur le carnet)@endif</label>
                                                     </div>
                                                 @endforeach
                                                 @if (count($correctionField['pair']) > 1)

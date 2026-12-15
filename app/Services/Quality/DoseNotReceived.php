@@ -19,8 +19,13 @@ use Throwable;
  */
 final class DoseNotReceived
 {
-    /** Règles où la dose peut être déclarée non reçue. */
-    public const RULES = ['VAC_MIN_AGE', 'VAC_DOSE_ORDER', 'VAC_DOSE_INTERVAL'];
+    /** Règles où la dose peut être déclarée non reçue (OBS_18 : HepB de naissance tardive, non faite à la naissance). */
+    public const RULES = ['VAC_MIN_AGE', 'VAC_DOSE_ORDER', 'VAC_DOSE_INTERVAL', 'OBS_18'];
+
+    /** Libellé du choix « non reçue » propre à une règle (sinon « … n'a pas été reçu (confirmé sur le carnet) »). */
+    public const LABELS = [
+        'OBS_18' => 'La HepB n\'a pas été administrée à la naissance (confirmé sur le carnet)',
+    ];
 
     /** Seul motif admis. */
     public const REASON = 'carnet';

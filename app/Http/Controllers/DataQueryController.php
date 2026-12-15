@@ -778,6 +778,10 @@ class DataQueryController extends Controller
      */
     /** Textes du choix « quelle valeur est fausse ? » propres à une règle (titre, consigne, choix « plusieurs »). */
     public const PAIR_TEXT = [
+        'OBS_18' => [
+            'legend' => 'La date de HepB est-elle fausse, ou la HepB n\'a-t-elle pas été faite à la naissance ?',
+            'hint' => 'Relisez la carte : corrigez la date si elle est fausse ; si la HepB n\'a pas été administrée à la naissance, indiquez-le.',
+        ],
         'OBS_23' => [
             'legend' => 'Quelles réponses corriger d\'après la carte CPS ?',
             'hint' => 'Lisez la carte CPS avec le caregiver. Si elle montre des cycles traités, corrigez « CPS déclarée » (Oui) et les cycles C1 à C5 comme sur la carte : choisissez « Plusieurs ».',

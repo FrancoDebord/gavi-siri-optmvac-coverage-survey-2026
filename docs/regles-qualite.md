@@ -118,7 +118,7 @@ Règles du document « Règles de qualité des données – Bénin (cov26c4v2) �
 | `OBS_13` | Études coraniques très longues | Mineure | Observation | Oui | Vérifier la durée. |
 | `OBS_16` | Naissance le jour de l'entretien | Mineure | Observation | Oui | Vérifier la date de naissance. |
 | `OBS_17` | Vaccins d'un même contact à des dates éloignées | Mineure | Observation | Oui | Relire la carte. |
-| `OBS_18` | HepB de naissance tardive | Mineure | Observation | Oui | Relire la date sur la carte. |
+| `OBS_18` | HepB de naissance tardive | Mineure | Observation | Oui | Relire la date sur la carte et la corriger si elle est fausse ; sinon, choix « HepB non administrée à la naissance » (HepB reçu → Non, date vidée). |
 | `OBS_19` | Rota 1 tardif | Mineure | Observation | Oui | Relire la date sur la carte. |
 | `OBS_20` | Cicatrice BCG incohérente | Mineure | Observation | Oui | Revoir avec le caregiver. |
 | `OBS_21` | Rappel contredit la carte | Mineure | Observation | Oui | Revoir avec le caregiver. |

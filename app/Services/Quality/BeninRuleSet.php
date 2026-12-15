@@ -60,6 +60,8 @@ final class BeninRuleSet
 
     public const MAJ_31_SUGGESTION = 'Rappel du caregiver : sa déclaration est conservée telle quelle, rien à corriger. Confirmer la valeur.';
 
+    public const OBS_18_SUGGESTION = 'Relire la date de HepB sur la carte : la corriger si elle est fausse. Si la HepB n\'a pas été administrée à la naissance, l\'indiquer (la réponse « HepB reçu » passe à Non et la date est vidée).';
+
     public const MAJ_37_SUGGESTION = 'Relire sur la carte CPS les dates des cycles en cause et corriger celle(s) qui sont fausses (jour et mois inversés, année).';
 
     /** Tranche d'âge cible de l'enfant (âge en mois entre c_low et c_high du ménage). */
@@ -187,7 +189,7 @@ final class BeninRuleSet
                 )),
                 'Vaccins habituellement donnés le même jour, à plus de 7 jours d\'écart.', 'Relire la carte.', true),
             'OBS_18' => self::expr('HepB de naissance tardive', 'mineure', 'child', 'hepbdate,child_dob',
-                '${hepbdate} - ${child_dob} > 1', 'HepB de naissance après 24 h.', 'Relire la date sur la carte.', true),
+                '${hepbdate} - ${child_dob} > 1', 'HepB de naissance après 24 h.', self::OBS_18_SUGGESTION, true),
             'OBS_19' => self::expr('Rota 1 tardif', 'mineure', 'child', 'rota1date,child_dob',
                 '${rota1date} - ${child_dob} > 105', 'Rota 1 après 15 semaines.', 'Relire la date sur la carte.', true),
             'OBS_20' => self::expr('Cicatrice BCG incohérente', 'mineure', 'child', 'bcg_rec,bcg_scar',

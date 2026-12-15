@@ -651,6 +651,35 @@ class BeninRulesTest extends TestCase
         $this->assertNull(SubmissionPaths::get($clean, 'meas2date', $query->instance_path));
     }
 
+    public function test_late_birth_hepb_can_be_declared_not_given_at_birth(): void
+    {
+        // Né le 10/01/2025 : HepB notée le 20/01/2025, 10 jours après la naissance.
+        $this->household('TCH-SEB-01-072', [['receive_vaccine' => '1', 'see_card' => '1',
+            'hepb' => '1', 'hepbdat_known' => '1', 'hepbdate' => '2025-01-20']]);
+        $observation = SupervisionObservation::where('rule_code', 'OBS_18')->firstOrFail();
+        $this->assertSame(BeninRuleSet::OBS_18_SUGGESTION, $observation->suggestion);
+        $admin = User::factory()->create();
+        $admin->assignRole(User::ROLE_ADMIN);
+        $this->actingAs($admin)->post(route('observations.escalate'), ['ids' => [$observation->id]])->assertSessionHas('success');
+        $query = DataQuery::findOrFail($observation->id);
+        $manager = $this->manager();
+
+        // Choix : corriger la date, ou HepB non administrée à la naissance.
+        $this->withoutVite()->actingAs($manager)->get(route('queries.show', $query))->assertOk()
+            ->assertSee('name="pair_choice" id="pair-0" value="0"', false)
+            ->assertSee('name="pair_choice" id="pair-not-0" value="not:0"', false)
+            ->assertSee('La HepB n&#039;a pas été administrée à la naissance (confirmé sur le carnet)', false)
+            ->assertSee('20/01/2025');
+
+        // HepB reçu → Non, date connue et date vidées ; motif « carnet ».
+        $this->actingAs($manager)->post(route('queries.status', $query), ['status' => DataQuery::STATUS_CORRECTED, 'pair_choice' => 'not:0',
+            'not_received' => ['source_reference' => 'photo du carnet'],
+        ])->assertSessionHasNoErrors();
+        $corrections = DataCorrection::where('data_query_id', $query->id)->orderBy('id')->get();
+        $this->assertSame(['hepb' => '0', 'hepbdat_known' => null, 'hepbdate' => null], $corrections->pluck('new_value', 'variable')->all());
+        $this->assertSame(['carnet'], $corrections->pluck('reason')->unique()->values()->all());
+    }
+
     public function test_contradictory_eligibility_corrects_only_the_date_of_birth_never_the_declared_age(): void
     {
         // Date de naissance documentée : 21 mois (éligible) ; âge déclaré par la mère : 3 ans 4 mois (trop âgé).
