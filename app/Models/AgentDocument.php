@@ -5,6 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 
 /** Facture ou rapport d'activité déposé par un agent dans un espace de documents (fichier sur le disque privé). */
 class AgentDocument extends Model
@@ -36,7 +37,7 @@ class AgentDocument extends Model
     ];
 
     protected $fillable = [
-        'document_space_id', 'collector_id', 'team_id', 'author_name', 'type', 'comment', 'path', 'original_name', 'mime', 'size',
+        'document_space_id', 'collector_id', 'team_id', 'space_team_id', 'author_name', 'type', 'comment', 'path', 'original_name', 'mime', 'size',
         'status', 'review_note', 'reviewed_by', 'reviewed_at', 'uploader_ip',
     ];
 
@@ -64,6 +65,18 @@ class AgentDocument extends Model
     public function team(): BelongsTo
     {
         return $this->belongsTo(Team::class);
+    }
+
+    /** Binôme propre à l'espace (autres projets). */
+    public function spaceTeam(): BelongsTo
+    {
+        return $this->belongsTo(DocumentSpaceTeam::class, 'space_team_id');
+    }
+
+    /** Binôme affiché : binôme de l'enquête (code), sinon binôme de l'espace (nom). */
+    public function teamLabel(): ?string
+    {
+        return $this->team?->code ?? $this->spaceTeam?->name;
     }
 
     public function reviewer(): BelongsTo
@@ -132,11 +145,17 @@ class AgentDocument extends Model
         return $base.'.'.$this->extension();
     }
 
-    /** Dossier de l'agent dans l'archive ZIP. */
+    /** Dossier de l'agent dans l'archive ZIP (dans le dossier de son binôme, pour un binôme propre à l'espace). */
     public function folderName(): string
     {
         $label = $this->collector ? $this->collector->code.'-'.$this->collector->name : ($this->author_name ?: 'sans-nom');
+        $folder = self::slug($label, 'agent');
 
-        return trim(preg_replace('/[^A-Za-z0-9]+/', '-', iconv('UTF-8', 'ASCII//TRANSLIT//IGNORE', $label) ?: 'agent'), '-') ?: 'agent';
+        return $this->spaceTeam ? self::slug($this->spaceTeam->name, 'binome').'/'.$folder : $folder;
+    }
+
+    private static function slug(string $label, string $fallback): string
+    {
+        return trim(preg_replace('/[^A-Za-z0-9]+/', '-', Str::ascii($label)), '-') ?: $fallback;
     }
 }

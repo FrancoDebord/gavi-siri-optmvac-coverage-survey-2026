@@ -39,6 +39,18 @@
                                 </details>
                             </div>
                         @else
+                            @if ($teams->isNotEmpty())
+                                <div class="col-12">
+                                    <label for="space_team_id" class="form-label">Votre binôme <span class="text-danger">*</span></label>
+                                    <select id="space_team_id" name="space_team_id" required class="form-select @error('space_team_id') is-invalid @enderror" data-search="true">
+                                        <option value="">Choisir votre binôme…</option>
+                                        @foreach ($teams as $team)
+                                            <option value="{{ $team->id }}" @selected(old('space_team_id') == $team->id)>{{ $team->label() }}</option>
+                                        @endforeach
+                                    </select>
+                                    @error('space_team_id')<div class="invalid-feedback">{{ $message }}</div>@enderror
+                                </div>
+                            @endif
                             <div class="col-12">
                                 <label for="author_name" class="form-label">Votre nom et prénom <span class="text-danger">*</span></label>
                                 <input id="author_name" name="author_name" type="text" maxlength="120" required class="form-control @error('author_name') is-invalid @enderror" value="{{ old('author_name') }}">
@@ -90,7 +102,7 @@
                             <div>
                                 <i class="bi bi-{{ $document->icon() }} me-1"></i><span class="fw-semibold">{{ $document->typeLabel() }}</span>
                                 · {{ $document->original_name }}
-                                <div class="small text-muted">{{ $document->authorLabel() }} · déposé le {{ $document->created_at->format('d/m/Y à H:i') }}</div>
+                                <div class="small text-muted">{{ $document->authorLabel() }}{{ $document->spaceTeam ? ' · binôme '.$document->spaceTeam->name : '' }} · déposé le {{ $document->created_at->format('d/m/Y à H:i') }}</div>
                                 @if ($document->status === \App\Models\AgentDocument::STATUS_REDO && $document->review_note)
                                     <div class="small text-danger"><i class="bi bi-exclamation-circle me-1"></i>À corriger : {{ $document->review_note }}</div>
                                 @endif

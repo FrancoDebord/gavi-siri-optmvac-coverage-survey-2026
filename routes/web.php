@@ -317,6 +317,10 @@ Route::middleware(['auth', 'active'])->group(function () {
         Route::get('/{space}/documents/{document}', [DocumentSpaceController::class, 'file'])->whereNumber(['space', 'document'])->middleware('throttle:300,1')->name('file');
         Route::put('/{space}/documents/{document}', [DocumentSpaceController::class, 'review'])->whereNumber(['space', 'document'])->name('review');
         Route::delete('/{space}/documents/{document}', [DocumentSpaceController::class, 'destroyDocument'])->whereNumber(['space', 'document'])->name('documents.destroy');
+        // Binômes propres à un espace hors enquête (autres projets).
+        Route::post('/{space}/binomes', [DocumentSpaceController::class, 'storeTeams'])->whereNumber('space')->name('teams.store');
+        Route::put('/{space}/binomes/{team}', [DocumentSpaceController::class, 'updateTeam'])->whereNumber(['space', 'team'])->name('teams.update');
+        Route::delete('/{space}/binomes/{team}', [DocumentSpaceController::class, 'destroyTeam'])->whereNumber(['space', 'team'])->name('teams.destroy');
     });
 
     Route::middleware('permission:export databases')->group(function () {

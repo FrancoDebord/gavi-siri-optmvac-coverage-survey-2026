@@ -12,7 +12,7 @@
                             @forelse ($spaces as $space)
                                 <tr>
                                     <td><a href="{{ route('document-spaces.show', $space) }}" class="fw-semibold">{{ $space->name }}</a>
-                                        <div class="small text-muted">{{ $space->linked_to_survey ? 'Agents de l\'enquête' : 'Nom libre' }} · créé le {{ $space->created_at->format('d/m/Y') }}{{ $space->creator ? ' par '.$space->creator->name : '' }}</div></td>
+                                        <div class="small text-muted">{{ $space->linked_to_survey ? 'Agents de l\'enquête' : 'Autre projet · '.($space->teams_count ? $space->teams_count.' binôme(s)' : 'nom libre') }} · créé le {{ $space->created_at->format('d/m/Y') }}{{ $space->creator ? ' par '.$space->creator->name : '' }}</div></td>
                                     <td class="text-end">{{ number_format($space->invoices_count, 0, ',', ' ') }}</td>
                                     <td class="text-end">{{ number_format($space->reports_count, 0, ',', ' ') }}</td>
                                     <td class="small">{{ $space->documents_max_created_at ? \Carbon\CarbonImmutable::parse($space->documents_max_created_at)->format('d/m/Y H:i') : '—' }}</td>
@@ -44,7 +44,7 @@
                         <div class="form-check mb-3">
                             <input id="linked_to_survey" name="linked_to_survey" type="checkbox" value="1" class="form-check-input" @checked(old('linked_to_survey', true))>
                             <label for="linked_to_survey" class="form-check-label">Agents de l'enquête GAVI</label>
-                            <div class="form-text">Coché : l'agent choisit son nom dans la liste des agents (suivi de qui a déposé quoi). Décoché : nom saisi librement.</div>
+                            <div class="form-text">Coché : l'agent choisit son nom dans la liste des agents (suivi de qui a déposé quoi). Décoché (autre projet) : nom saisi librement, et vous pourrez créer les binômes du projet.</div>
                         </div>
                         <button class="btn btn-primary w-100"><i class="bi bi-plus-lg me-1"></i>Créer l'espace</button>
                     </form>

@@ -10,7 +10,8 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 /**
  * Espace de dépôt des factures et rapports d'activité : lien public secret (token) et code PIN, sans compte. Lié à
  * l'enquête, l'agent se choisit dans la liste des agents de terrain ; sinon, nom libre. Contrairement aux espaces
- * photos, les agents ne voient pas les documents des autres : seuls les gestionnaires les consultent.
+ * photos, les agents ne voient pas les documents des autres : seuls les gestionnaires les consultent. Hors enquête,
+ * le gestionnaire peut définir les binômes du projet (DocumentSpaceTeam), que l'agent choisit au dépôt.
  */
 class DocumentSpace extends Model
 {
@@ -40,6 +41,12 @@ class DocumentSpace extends Model
     public function documents(): HasMany
     {
         return $this->hasMany(AgentDocument::class);
+    }
+
+    /** Binômes propres à l'espace (autres projets, hors enquête). */
+    public function teams(): HasMany
+    {
+        return $this->hasMany(DocumentSpaceTeam::class)->orderBy('name');
     }
 
     public function creator(): BelongsTo

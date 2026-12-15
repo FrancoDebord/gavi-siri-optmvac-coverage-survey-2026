@@ -18,7 +18,8 @@ use Illuminate\View\View;
  * Espace public de dépôt des factures et rapports d'activité (sans compte) : lien secret, puis code PIN une fois par
  * appareil (session). L'agent choisit son nom, le type de document et dépose ses fichiers. Il ne revoit que les
  * documents déposés depuis cet appareil (noms et statut, sans téléchargement) : les documents des autres agents ne
- * sont visibles que des gestionnaires.
+ * sont visibles que des gestionnaires. Hors enquête, si le gestionnaire a défini les binômes du projet, l'agent
+ * choisit aussi son binôme.
  */
 class PublicDocumentController extends Controller
 {
@@ -41,7 +42,8 @@ class PublicDocumentController extends Controller
         return view('documents.public.space', [
             'space' => $space,
             'collectors' => $collectors,
-            'mine' => AgentDocument::with('collector:id,code,name')->where('document_space_id', $space->id)
+            'teams' => $space->linked_to_survey ? collect() : $space->teams()->get(),
+            'mine' => AgentDocument::with(['collector:id,code,name', 'spaceTeam:id,name'])->where('document_space_id', $space->id)
                 ->whereIn('id', (array) $request->session()->get($space->uploadsKey(), []))->latest('id')->get(),
             'maxKb' => PublicPhotoController::maxKilobytes(),
             'extensions' => array_keys(AgentDocument::FORMATS),
@@ -74,6 +76,7 @@ class PublicDocumentController extends Controller
         abort_unless($this->unlocked($request, $space), 403, 'Saisissez d\'abord le code PIN de l\'espace.');
 
         $linked = $space->linked_to_survey;
+        $withTeams = ! $linked && $space->teams()->exists();
         $teamId = $request->user()?->team_id;
         $mimes = array_values(array_unique(array_merge(...array_values(AgentDocument::FORMATS))));
         $data = $request->validate([
@@ -83,6 +86,8 @@ class PublicDocumentController extends Controller
                 Rule::exists('collectors', 'id')->where('is_active', true)->when($teamId, fn ($rule) => $rule->where('team_id', $teamId)),
             ],
             'author_name' => [Rule::requiredIf(! $linked || ! $request->filled('collector_id')), 'nullable', 'string', 'max:120'],
+            // Autre projet avec binômes : binôme de l'espace obligatoire.
+            'space_team_id' => [Rule::requiredIf($withTeams), 'nullable', 'integer', Rule::exists('document_space_teams', 'id')->where('document_space_id', $space->id)],
             'type' => ['required', Rule::in(array_keys(AgentDocument::TYPES))],
             'comment' => ['nullable', 'string', 'max:500'],
             'files' => ['required', 'array', 'min:1', 'max:'.self::MAX_FILES],
@@ -92,11 +97,12 @@ class PublicDocumentController extends Controller
             ],
         ], [
             'collector_id.required' => 'Choisissez votre nom dans la liste (ou saisissez-le plus bas si vous n\'y êtes pas).',
+            'space_team_id.required' => 'Choisissez votre binôme.',
             'files.*.extensions' => 'Format non accepté : PDF, photo (JPEG, PNG, WebP), Word ou Excel.',
             'files.*.mimetypes' => 'Format non accepté : PDF, photo (JPEG, PNG, WebP), Word ou Excel.',
             'files.*.max' => 'Fichier trop lourd (maximum '.round(PublicPhotoController::maxKilobytes() / 1024, 1).' Mo).',
             'files.max' => 'Au plus '.self::MAX_FILES.' fichiers par envoi.',
-        ], ['collector_id' => 'agent', 'author_name' => 'nom', 'type' => 'type de document', 'comment' => 'commentaire', 'files' => 'fichiers']);
+        ], ['collector_id' => 'agent', 'author_name' => 'nom', 'space_team_id' => 'binôme', 'type' => 'type de document', 'comment' => 'commentaire', 'files' => 'fichiers']);
 
         $collector = $linked && ! empty($data['collector_id']) ? Collector::find($data['collector_id']) : null;
         $ids = [];
@@ -104,6 +110,7 @@ class PublicDocumentController extends Controller
             $ids[] = $this->store($space, $file, [
                 'collector_id' => $collector?->id,
                 'team_id' => $collector?->team_id,
+                'space_team_id' => $withTeams ? $data['space_team_id'] : null,
                 'author_name' => $collector ? null : ($data['author_name'] ?? null),
                 'type' => $data['type'],
                 'comment' => $data['comment'] ?? null,

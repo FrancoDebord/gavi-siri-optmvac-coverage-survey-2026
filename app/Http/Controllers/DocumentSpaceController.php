@@ -8,6 +8,7 @@ use App\Models\AgentDocument;
 use App\Models\AuditLog;
 use App\Models\Collector;
 use App\Models\DocumentSpace;
+use App\Models\DocumentSpaceTeam;
 use App\Models\HealthZone;
 use App\Models\PhotoProject;
 use Illuminate\Database\Eloquent\Builder;
@@ -29,7 +30,8 @@ use ZipArchive;
 /**
  * Gestion des espaces de factures et rapports d'activité des agents (administrateur, investigateur principal) :
  * création, lien public et code PIN à partager, suivi par agent (qui a déposé quoi), validation ou demande de
- * correction, visionneuse, téléchargement (un par un ou en ZIP, un dossier par agent) et envoi par e-mail.
+ * correction, visionneuse, téléchargement (un par un ou en ZIP, un dossier par agent) et envoi par e-mail. Pour les
+ * autres projets (hors enquête), le gestionnaire définit les binômes du projet, choisis par l'agent au dépôt.
  */
 class DocumentSpaceController extends Controller
 {
@@ -45,7 +47,7 @@ class DocumentSpaceController extends Controller
     {
         return view('documents.index', [
             'spaces' => DocumentSpace::withCount([
-                'documents',
+                'documents', 'teams',
                 'documents as invoices_count' => fn ($q) => $q->where('type', 'facture'),
                 'documents as reports_count' => fn ($q) => $q->where('type', 'rapport'),
             ])->withMax('documents', 'created_at')->with('creator:id,name')->latest('id')->get(),
@@ -63,7 +65,7 @@ class DocumentSpaceController extends Controller
     public function show(Request $request, DocumentSpace $space): View
     {
         $filters = $this->filters($request);
-        $documents = $this->filtered($space, $filters)->with(['collector:id,code,name', 'team:id,code', 'reviewer:id,name'])
+        $documents = $this->filtered($space, $filters)->with(['collector:id,code,name', 'team:id,code', 'spaceTeam:id,name', 'reviewer:id,name'])
             ->latest('id')->paginate(50)->withQueryString();
 
         // Suivi par agent (espace de l'enquête) : dernier document de chaque type et nombre de fichiers.
@@ -90,11 +92,34 @@ class DocumentSpaceController extends Controller
             }
         }
 
+        // Autres projets : suivi par binôme de l'espace (dernier document de chaque type, agents qui ont déposé).
+        $teams = $space->linked_to_survey ? collect() : $space->teams()->withCount('documents')->get();
+        $teamTracking = collect();
+        if ($teams->isNotEmpty()) {
+            $byTeam = $space->documents()->whereNotNull('space_team_id')->orderBy('id')
+                ->get(['id', 'space_team_id', 'author_name', 'type', 'status', 'created_at'])->groupBy('space_team_id');
+            $teamTracking = $teams->map(function (DocumentSpaceTeam $team) use ($byTeam) {
+                $docs = $byTeam->get($team->id, collect());
+                $row = ['team' => $team, 'authors' => $docs->pluck('author_name')->filter()->unique()->values()];
+                foreach (array_keys(AgentDocument::TYPES) as $type) {
+                    $ofType = $docs->where('type', $type);
+                    $row[$type] = $ofType->isEmpty() ? null : ['count' => $ofType->count(), 'status' => $ofType->last()->status, 'at' => $ofType->last()->created_at];
+                }
+
+                return $row;
+            });
+            if ($filters['incomplets']) {
+                $teamTracking = $teamTracking->filter(fn ($row) => ! $row['facture'] || ! $row['rapport'] || $row['facture']['status'] === AgentDocument::STATUS_REDO || $row['rapport']['status'] === AgentDocument::STATUS_REDO);
+            }
+        }
+
         return view('documents.show', [
             'space' => $space,
             'documents' => $documents,
             'filters' => $filters,
             'tracking' => $tracking->values(),
+            'teams' => $teams,
+            'teamTracking' => $teamTracking->values(),
             'zones' => $space->linked_to_survey ? HealthZone::orderBy('name')->get(['id', 'name']) : collect(),
             'agents' => $space->linked_to_survey
                 ? Collector::whereIn('id', $space->documents()->whereNotNull('collector_id')->select('collector_id'))->orderBy('name')->get(['id', 'code', 'name'])
@@ -133,6 +158,78 @@ class DocumentSpaceController extends Controller
         Storage::disk(AgentDocument::DISK)->deleteDirectory('agent-documents/'.$space->id);
 
         return redirect()->route('document-spaces.index')->with('success', 'Espace supprimé avec ses documents.');
+    }
+
+    /**
+     * Ajout de binômes à un espace hors enquête : un binôme par ligne, « Nom : membre 1, membre 2 » (membres
+     * facultatifs). Un binôme qui existe déjà (même nom) reçoit les membres saisis.
+     */
+    public function storeTeams(Request $request, DocumentSpace $space): RedirectResponse
+    {
+        abort_if($space->linked_to_survey, 404);
+        $lines = $request->validate(['teams' => ['required', 'string', 'max:20000']], [], ['teams' => 'binômes'])['teams'];
+
+        $added = $updated = 0;
+        $errors = [];
+        foreach (preg_split('/\R/', $lines, -1, PREG_SPLIT_NO_EMPTY) as $i => $line) {
+            [$name, $members] = array_pad(array_map('trim', explode(':', $line, 2)), 2, null);
+            if ($name === '' || $name === null) {
+                continue;
+            }
+            $members = self::normalizeMembers($members);
+            if (mb_strlen($name) > 80 || mb_strlen((string) $members) > 500) {
+                $errors[] = 'ligne '.($i + 1).' trop longue (nom : 80 caractères, membres : 500)';
+
+                continue;
+            }
+            $team = $space->teams()->whereRaw('lower(name) = ?', [mb_strtolower($name)])->first();
+            if ($team) {
+                if ($members !== null && $members !== $team->members) {
+                    $team->update(['members' => $members]);
+                    $updated++;
+                }
+            } else {
+                $space->teams()->create(['name' => $name, 'members' => $members]);
+                $added++;
+            }
+        }
+        if ($errors) {
+            return back()->withInput()->withErrors(['teams' => 'Binômes non enregistrés : '.implode(' ; ', $errors).'.']);
+        }
+        AuditLog::record('documents.binomes_ajoutes', $space, ['ajoutes' => $added, 'modifies' => $updated]);
+
+        return back()->with('success', $added.' binôme(s) ajouté(s)'.($updated ? ', '.$updated.' mis à jour' : '').'.');
+    }
+
+    public function updateTeam(Request $request, DocumentSpace $space, DocumentSpaceTeam $team): RedirectResponse
+    {
+        abort_unless($team->document_space_id === $space->id, 404);
+        $data = $request->validate([
+            'name' => ['required', 'string', 'max:80', Rule::unique('document_space_teams', 'name')->where('document_space_id', $space->id)->ignore($team->id)],
+            'members' => ['nullable', 'string', 'max:500'],
+        ], ['name.unique' => 'Un autre binôme de l\'espace porte déjà ce nom.'], ['name' => 'nom du binôme', 'members' => 'membres']);
+        $team->update(['name' => trim($data['name']), 'members' => self::normalizeMembers($data['members'] ?? null)]);
+        AuditLog::record('documents.binome_modifie', $space, ['binome' => $team->name]);
+
+        return back()->with('success', 'Binôme « '.$team->name.' » mis à jour.');
+    }
+
+    /** Suppression d'un binôme : ses documents sont conservés, sans binôme. */
+    public function destroyTeam(DocumentSpace $space, DocumentSpaceTeam $team): RedirectResponse
+    {
+        abort_unless($team->document_space_id === $space->id, 404);
+        AuditLog::record('documents.binome_supprime', $space, ['binome' => $team->name, 'documents' => $team->documents()->count()]);
+        $team->delete();
+
+        return back()->with('success', 'Binôme « '.$team->name.' » supprimé (ses documents sont conservés).');
+    }
+
+    /** Membres séparés par des virgules (ou points-virgules), sans doublon ni espace superflu ; null si aucun. */
+    private static function normalizeMembers(?string $members): ?string
+    {
+        $list = array_values(array_unique(array_filter(array_map(fn ($m) => preg_replace('/\s+/', ' ', trim($m)), preg_split('/[,;]/', (string) $members)))));
+
+        return $list ? implode(', ', $list) : null;
     }
 
     /** Validation d'un document, ou demande de correction (motif obligatoire, l'agent redépose un fichier). */
@@ -200,7 +297,7 @@ class DocumentSpaceController extends Controller
     public function download(Request $request, DocumentSpace $space): BinaryFileResponse|RedirectResponse
     {
         $filters = $this->filters($request);
-        $documents = $this->filtered($space, $filters)->with('collector:id,code,name')->orderBy('id')->get();
+        $documents = $this->filtered($space, $filters)->with(['collector:id,code,name', 'spaceTeam:id,name'])->orderBy('id')->get();
         if ($documents->isEmpty()) {
             return back()->with('warning', 'Aucun document à télécharger.');
         }
@@ -245,7 +342,7 @@ class DocumentSpaceController extends Controller
         }
 
         $filters = $this->filters($request);
-        $documents = $this->filtered($space, $filters)->with(['collector:id,code,name', 'team:id,code'])->orderBy('id')->get();
+        $documents = $this->filtered($space, $filters)->with(['collector:id,code,name', 'team:id,code', 'spaceTeam:id,name'])->orderBy('id')->get();
         if ($documents->isEmpty()) {
             return back()->withInput()->with('warning', 'Aucun document à envoyer pour cette sélection.');
         }
@@ -278,7 +375,7 @@ class DocumentSpaceController extends Controller
     public function shared(Request $request, DocumentSpace $space): BinaryFileResponse
     {
         $documents = $this->filtered($space, $this->filters($request))->where('id', '<=', $request->integer('max_id'))
-            ->with('collector:id,code,name')->orderBy('id')->get();
+            ->with(['collector:id,code,name', 'spaceTeam:id,name'])->orderBy('id')->get();
         abort_if($documents->isEmpty(), 404, 'Ces documents ne sont plus disponibles.');
         AuditLog::record('documents.telechargement_lien', $space, ['documents' => $documents->count()]);
 
@@ -340,6 +437,7 @@ class DocumentSpaceController extends Controller
             'status' => in_array($request->input('status'), array_keys(AgentDocument::STATUSES), true) ? $request->input('status') : null,
             'collector_id' => $request->integer('collector_id') ?: null,
             'health_zone_id' => $request->integer('health_zone_id') ?: null,
+            'space_team_id' => $request->integer('space_team_id') ?: null,
             'incomplets' => $request->boolean('incomplets'),
         ];
     }
@@ -351,7 +449,8 @@ class DocumentSpaceController extends Controller
             ->when($filters['type'], fn ($q, $type) => $q->where('type', $type))
             ->when($filters['status'], fn ($q, $status) => $q->where('status', $status))
             ->when($filters['collector_id'], fn ($q, $id) => $q->where('collector_id', $id))
-            ->when($filters['health_zone_id'], fn ($q, $zone) => $q->whereHas('collector', fn (Builder $c) => $c->where('health_zone_id', $zone)));
+            ->when($filters['health_zone_id'], fn ($q, $zone) => $q->whereHas('collector', fn (Builder $c) => $c->where('health_zone_id', $zone)))
+            ->when($filters['space_team_id'], fn ($q, $team) => $q->where('space_team_id', $team));
     }
 
     private function validated(Request $request): array

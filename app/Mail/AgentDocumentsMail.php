@@ -75,7 +75,7 @@ class AgentDocumentsMail extends Mailable
     {
         // Une ligne par agent : nombre de fichiers et statut le plus récent de chaque type.
         $rows = $this->documents->groupBy(fn (AgentDocument $d) => $d->authorLabel())->map(function (Collection $docs, string $agent) {
-            $row = ['agent' => $agent, 'team' => $docs->first()->team?->code];
+            $row = ['agent' => $agent, 'team' => $docs->first()->teamLabel()];
             foreach (array_keys(AgentDocument::TYPES) as $type) {
                 $ofType = $docs->where('type', $type);
                 $row[$type] = $ofType->isEmpty() ? null : ['count' => $ofType->count(), 'status' => $ofType->sortBy('id')->last()->statusLabel()];
