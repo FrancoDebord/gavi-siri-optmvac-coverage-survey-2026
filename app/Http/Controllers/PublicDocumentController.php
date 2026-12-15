@@ -43,7 +43,7 @@ class PublicDocumentController extends Controller
         return view('documents.public.space', [
             'space' => $space,
             'collectors' => $collectors,
-            'teams' => $space->linked_to_survey ? collect() : $space->teams()->get(),
+            'teams' => $space->linked_to_survey ? collect() : $space->teams()->get()->sortBy('name', SORT_NATURAL | SORT_FLAG_CASE)->values(),
             'mine' => AgentDocument::with(['collector:id,code,name', 'spaceTeam:id,name'])->where('document_space_id', $space->id)
                 ->whereIn('id', (array) $request->session()->get($space->uploadsKey(), []))->latest('id')->get(),
             'maxKb' => PublicPhotoController::maxKilobytes(),

@@ -94,7 +94,7 @@ class DocumentSpaceController extends Controller
 
         // Autres projets : suivi individuel par binôme de l'espace (facture et rapport de chaque membre, plus les
         // personnes hors liste qui ont déposé sous ce binôme).
-        $teams = $space->linked_to_survey ? collect() : $space->teams()->withCount('documents')->get();
+        $teams = $space->linked_to_survey ? collect() : $space->teams()->withCount('documents')->get()->sortBy('name', SORT_NATURAL | SORT_FLAG_CASE)->values();
         $teamTracking = collect();
         if ($teams->isNotEmpty()) {
             $byTeam = $space->documents()->whereNotNull('space_team_id')->orderBy('id')

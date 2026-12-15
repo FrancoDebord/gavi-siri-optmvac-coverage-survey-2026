@@ -193,6 +193,18 @@ class AgentDocumentsTest extends TestCase
         $this->assertNull($document->fresh()->space_team_id);
     }
 
+    public function test_teams_are_listed_in_numeric_order(): void
+    {
+        $pi = $this->user(User::ROLE_PI);
+        $space = $this->space(['linked_to_survey' => false]);
+        $this->actingAs($pi)->post(route('document-spaces.teams.store', $space), ['teams' => "Binôme 10 : Dix\nBinôme 2 : Deux\nBinôme 1 : Un"]);
+
+        $this->actingAs($pi)->get(route('document-spaces.show', $space))->assertSeeInOrder(['Documents de Un', 'Documents de Deux', 'Documents de Dix']);
+        auth()->logout();
+        $this->unlock($space);
+        $this->get(route('documents.public.show', $space->token))->assertSeeInOrder(['Un · Binôme 1', 'Deux · Binôme 2', 'Dix · Binôme 10']);
+    }
+
     public function test_viewer_data_inline_files_and_review_from_the_viewer(): void
     {
         $space = $this->space();

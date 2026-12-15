@@ -43,7 +43,7 @@ class DocumentSpace extends Model
         return $this->hasMany(AgentDocument::class);
     }
 
-    /** Binômes propres à l'espace (autres projets, hors enquête). */
+    /** Binômes propres à l'espace (autres projets, hors enquête) ; à l'affichage, ordre naturel (Binôme 2 avant Binôme 10). */
     public function teams(): HasMany
     {
         return $this->hasMany(DocumentSpaceTeam::class)->orderBy('name');
