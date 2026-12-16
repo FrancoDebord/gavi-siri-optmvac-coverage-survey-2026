@@ -10,6 +10,7 @@ use App\Models\User;
 use App\Models\Village;
 use App\Services\Dictionary\Dictionary;
 use App\Services\Export\DatasetExporter;
+use App\Services\Export\RosterExporter;
 use App\Services\Import\NormalizedSubmission;
 use App\Services\Import\SubmissionProcessor;
 use App\Services\Quality\QualityEngine;
@@ -288,6 +289,65 @@ class DataExportTest extends TestCase
         $this->assertStringContainsString('uuid:2', $sql);
         $this->assertDoesNotMatchRegularExpression('/INSERT INTO ["`]sessions["`]/', $sql);
         $this->assertStringNotContainsString($secret, json_encode($export->toArray()));
+    }
+
+    private function roster(string $roster, string $base): array
+    {
+        $this->actingAs($this->admin)->post(route('exports.store'), ['type' => DataExport::TYPE_ROSTER, 'roster' => $roster, 'base' => $base])
+            ->assertRedirect(route('exports.index'));
+        $export = DataExport::where('type', DataExport::TYPE_ROSTER)->latest('id')->firstOrFail();
+        $this->assertSame(DataExport::STATUS_DONE, $export->status, (string) $export->error);
+        $file = (new RosterExporter)->on(now())->fileName($roster, $base);
+        $zip = $this->zip($export);
+        $this->assertStringStartsWith("\xEF\xBB\xBFHHID,", $zip->getFromName($file), 'UTF-8 avec BOM (Excel)');
+        $this->assertSame(RosterExporter::columns($roster), str_getcsv(strtok(substr((string) $zip->getFromName($file), 3), "\n"), ',', '"', ''), 'Colonnes de la requête Access, dans le même ordre');
+
+        return [$export, $this->csv($zip, $file), $zip];
+    }
+
+    public function test_roster_exports_follow_access_queries(): void
+    {
+        $this->correct('uuid:1', 'GPS_MISSING', [['variable' => 'current_location', 'new_value' => '9.31 2.49 0 5', 'reason' => 'revisite']]);
+        $this->correct('uuid:3', 'DUP_HOUSEHOLD', [['variable' => DataCorrection::EXCLUSION, 'new_value' => '1', 'reason' => 'superviseur', 'comment' => 'Doublon de uuid:1']]);
+        $this->actingAs($this->admin)->get(route('exports.index'))->assertOk()->assertSee('Export des données par Roster')->assertSee('qryHHCGCH');
+
+        // Ménages, données corrigées : correction appliquée, doublon écarté, libellés des choix.
+        [$export, $rows, $zip] = $this->roster('qryHH', 'nettoyee');
+        $rows = collect($rows)->keyBy('HHID');
+        $this->assertSame(['uuid:1', 'uuid:2'], $rows->keys()->sort()->values()->all());
+        $this->assertSame('9.31', $rows['uuid:1']['current_location-Latitude']);
+        $this->assertSame('uuid:1', $rows['uuid:1']['instanceID']);
+        $this->assertSame('2026-11-10T08:30:12.345Z', $rows['uuid:1']['SubmissionDate']);
+        $dictionary = Dictionary::current();
+        // Libellés en anglais, comme la base Access (langue par défaut du formulaire : français).
+        $this->assertSame('Agreed to participate', $rows['uuid:1']['SurveyStatus']);
+        $this->assertNotSame('Agreed to participate', $dictionary->choiceLabel('survey_status', '0'));
+        $this->assertSame('Tchaourou', $rows['uuid:1']['ZS']);
+        $this->assertSame($dictionary->choiceLabel($dictionary->variable('village')['list_name'], '66'), $rows['uuid:1']['Vill']);
+        $this->assertStringContainsString('Données corrigées', $zip->getFromName('LISEZMOI.txt'));
+        $this->assertSame('roster-qryHH-nettoyee-', substr($export->file_name, 0, 22));
+
+        // Ménages, données brutes : sans correction, doublon compris.
+        [, $rows] = $this->roster('qryHH', 'brute');
+        $rows = collect($rows)->keyBy('HHID');
+        $this->assertCount(3, $rows);
+        $this->assertSame('', $rows['uuid:1']['current_location-Latitude']);
+
+        // Caregivers et enfants : HHID, CGID, CHID = KEY d'ODK Central.
+        [, $cg] = $this->roster('qryHHCG', 'nettoyee');
+        $this->assertSame([['uuid:1', 'uuid:1/section2/cg[1]', 'Awa, "la mère"']], array_map(fn ($r) => [$r['HHID'], $r['CGID'], $r['firstname']], $cg));
+        $this->assertSame('', $cg[0]['CGRelHH'], 'Pas de libellé sans valeur');
+        [, $children] = $this->roster('qryHHCGCH', 'brute');
+        $this->assertSame([['uuid:1', 'uuid:1/section2/cg[1]', 'uuid:1/section2/cg[1]/cg_consent/smc_cov_hh_cg_child_2023[1]']],
+            array_map(fn ($r) => [$r['HHID'], $r['CGID'], $r['CHID']], $children));
+        $this->assertCount(225, RosterExporter::columns('qryHHCGCH'));
+
+        // Rosters sans membre : en-tête seul.
+        [, $members] = $this->roster('qryHHRoster', 'nettoyee');
+        $this->assertSame([], $members);
+        $this->roster('qryHHSES', 'brute');
+
+        $this->actingAs($this->admin)->post(route('exports.store'), ['type' => DataExport::TYPE_ROSTER, 'roster' => 'inconnu'])->assertSessionHasErrors('roster');
     }
 
     public function test_registry_excel_export(): void

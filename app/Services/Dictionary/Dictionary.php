@@ -20,6 +20,9 @@ class Dictionary
     /** @var array<string, array<string, string|null>> list_name => [name => label] */
     private array $choices = [];
 
+    /** @var array<string, array<string, array<string, string>>> list_name => [name => [langue => libellé]] */
+    private array $choiceLabels = [];
+
     /** @var array<string, array<string, mixed>> groupes/repeats par nom */
     private array $groups = [];
 
@@ -41,8 +44,11 @@ class Dictionary
             }
         }
 
-        foreach (FormChoice::where('form_version_id', $formVersion->id)->get(['list_name', 'name', 'label']) as $choice) {
+        foreach (FormChoice::where('form_version_id', $formVersion->id)->get(['list_name', 'name', 'label', 'labels']) as $choice) {
             $this->choices[$choice->list_name][$choice->name] = $choice->label;
+            if ($choice->labels) {
+                $this->choiceLabels[$choice->list_name][$choice->name] = $choice->labels;
+            }
         }
     }
 
@@ -117,6 +123,22 @@ class Dictionary
     public function choiceLabel(string $listName, string $value): ?string
     {
         return $this->choices[$listName][$value] ?? null;
+    }
+
+    /**
+     * Libellé d'un choix dans une langue du formulaire, désignée par son nom ou son code (« English », « en ») ;
+     * libellé de la langue par défaut si le choix n'a pas cette langue (listes des CSV « from_file » notamment).
+     */
+    public function choiceLabelIn(string $listName, string $value, string $language): ?string
+    {
+        $language = strtolower($language);
+        foreach ($this->choiceLabels[$listName][$value] ?? [] as $name => $label) {
+            if (str_starts_with($name, $language) || str_contains($name, "({$language})")) {
+                return $label;
+            }
+        }
+
+        return $this->choiceLabel($listName, $value);
     }
 
     /**

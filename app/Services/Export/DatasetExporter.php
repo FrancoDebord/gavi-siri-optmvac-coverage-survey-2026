@@ -78,7 +78,6 @@ class DatasetExporter
     public function writeBase(string $dir, string $kind): array
     {
         $clean = $kind === 'nettoyee';
-        $applier = new CorrectionApplier;
         $layout = $this->odkLayout();
 
         $handles = [];
@@ -88,33 +87,14 @@ class DatasetExporter
             $counts[$table] = 0;
         }
 
-        ($clean ? Household::query() : Household::withoutGlobalScope('included'))->orderBy('id')
-            ->chunk(200, function ($chunk) use (&$counts, $handles, $layout, $clean, $applier) {
-                foreach ($chunk as $household) {
-                    $source = SourceSnapshot::of($household);
-                    $s = $clean ? $applier->apply($source)[0] : $source;
-                    $raw = $household->raw_data ?? [];
-                    $root = $household->odk_key ?: OdkKeys::root($raw, $s->uuid);
-                    $paths = null;
-                    $keys = ['' => $root];
-                    foreach ($this->flatten($s) as $table => $rows) {
-                        if (! isset($layout[$table])) {
-                            continue; // repeat absent du dictionnaire
-                        }
-                        foreach ($rows as $row) {
-                            if ($row['path'] !== null) {
-                                $paths ??= OdkKeys::pathIndex($raw, $root);
-                                $keys[$row['path']] = $paths[$row['path']]['key'] ?? $this->repeatKey($keys[(string) $row['parent']] ?? $root, $row['path'], $row['parent']);
-                            }
-                            $system = $this->systemValues($s, $raw, $root, $row, $keys);
-                            $this->putOdk($handles[$table], array_map(fn ($column) => $column['system']
-                                ? ($system[$column['header']] ?? null)
-                                : self::odkValue($row['data'][$column['variable']] ?? null, $column['part']), $layout[$table]));
-                            $counts[$table]++;
-                        }
-                    }
-                }
-            });
+        // Repeats absents du dictionnaire écartés.
+        $this->eachRow($clean, array_keys($layout), function (string $table, array $row, array $keys, NormalizedSubmission $s, array $raw, string $root) use (&$counts, $handles, $layout) {
+            $system = $this->systemValues($s, $raw, $root, $row, $keys);
+            $this->putOdk($handles[$table], array_map(fn ($column) => $column['system']
+                ? ($system[$column['header']] ?? null)
+                : self::odkValue($row['data'][$column['variable']] ?? null, $column['part']), $layout[$table]));
+            $counts[$table]++;
+        });
         foreach ($handles as $handle) {
             fclose($handle);
         }
@@ -125,6 +105,43 @@ class DatasetExporter
             'rows' => $n,
             'description' => $table === 'menages' ? "Ménages – {$label} : une ligne par soumission, format CSV d'ODK Central" : "Repeat « {$table} » – {$label} : une ligne par membre, format CSV d'ODK Central",
         ]])->all();
+    }
+
+    /**
+     * Parcourt chaque ligne de chaque table, soumission par soumission (ordre d'arrivée) : données brutes telles que
+     * reçues d'ODK, soumissions exclues comprises, ou, avec $clean, corrections validées appliquées et soumissions
+     * exclues écartées. $keys donne la KEY ODK Central de chaque chemin de repeat déjà parcouru ('' => KEY de la
+     * soumission) : les membres d'un repeat parent sont toujours parcourus avant ceux de ses repeats enfants.
+     *
+     * @param  list<string>|null  $tables  tables à parcourir (toutes si null)
+     * @param  callable(string $table, array $row, array $keys, NormalizedSubmission $s, array $raw, string $root): void  $emit
+     */
+    public function eachRow(bool $clean, ?array $tables, callable $emit): void
+    {
+        $applier = new CorrectionApplier;
+        ($clean ? Household::query() : Household::withoutGlobalScope('included'))->orderBy('id')
+            ->chunk(200, function ($chunk) use ($clean, $applier, $tables, $emit) {
+                foreach ($chunk as $household) {
+                    $source = SourceSnapshot::of($household);
+                    $s = $clean ? $applier->apply($source)[0] : $source;
+                    $raw = $household->raw_data ?? [];
+                    $root = $household->odk_key ?: OdkKeys::root($raw, $s->uuid);
+                    $paths = null;
+                    $keys = ['' => $root];
+                    foreach ($this->flatten($s) as $table => $rows) {
+                        $wanted = $tables === null || in_array($table, $tables, true);
+                        foreach ($rows as $row) {
+                            if ($row['path'] !== null) {
+                                $paths ??= OdkKeys::pathIndex($raw, $root);
+                                $keys[$row['path']] = $paths[$row['path']]['key'] ?? $this->repeatKey($keys[(string) $row['parent']] ?? $root, $row['path'], $row['parent']);
+                            }
+                            if ($wanted) {
+                                $emit($table, $row, $keys, $s, $raw, $root);
+                            }
+                        }
+                    }
+                }
+            });
     }
 
     /**
@@ -191,7 +208,7 @@ class DatasetExporter
     }
 
     /** Valeurs des colonnes système de Central pour une ligne (soumission ou membre de repeat). */
-    private function systemValues(NormalizedSubmission $s, array $raw, string $root, array $row, array $keys): array
+    public function systemValues(NormalizedSubmission $s, array $raw, string $root, array $row, array $keys): array
     {
         if ($row['path'] !== null) {
             return ['KEY' => $keys[$row['path']], 'PARENT_KEY' => $keys[(string) $row['parent']] ?? $root];
@@ -201,7 +218,8 @@ class DatasetExporter
         $pick = fn (string $odataKey, string $column) => $odata[$odataKey] ?? $tabular[$column] ?? null;
 
         return [
-            'SubmissionDate' => $s->submittedAt ?? $pick('submissionDate', 'SubmissionDate'),
+            // Valeur de Central telle que reçue (UTC, millisecondes) ; date normalisée de la plateforme à défaut.
+            'SubmissionDate' => $pick('submissionDate', 'SubmissionDate') ?? $s->submittedAt,
             'meta-instanceID' => OdkKeys::instanceId($raw) ?? $row['data']['instanceID'] ?? $s->uuid,
             'meta-instanceName' => $raw['meta']['instanceName'] ?? $tabular['meta-instanceName'] ?? $row['data']['instanceName'] ?? null,
             'KEY' => $root,
@@ -386,7 +404,7 @@ class DatasetExporter
     }
 
     /** Valeur d'une variable ; pour un géopoint « lat lon alt précision », la composante demandée. */
-    private static function odkValue(mixed $value, ?int $part): ?string
+    public static function odkValue(mixed $value, ?int $part): ?string
     {
         $value = self::cell($value);
         if ($part === null || $value === null) {

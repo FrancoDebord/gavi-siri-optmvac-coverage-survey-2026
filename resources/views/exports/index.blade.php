@@ -29,6 +29,35 @@
         @endforeach
     </div>
 
+    <form method="POST" action="{{ route('exports.store') }}" class="card mb-3">
+        @csrf
+        <input type="hidden" name="type" value="{{ \App\Models\DataExport::TYPE_ROSTER }}">
+        <div class="card-header"><i class="bi bi-table me-1"></i>Export des données par Roster</div>
+        <div class="card-body">
+            <p class="small text-muted mb-2">Un fichier CSV par roster, avec les colonnes des requêtes de la base Access de traitement, dans le même ordre. Identifiants HHID (ménage), CGID (caregiver) et CHID (enfant) : KEY d'ODK Central.</p>
+            <div class="mb-3">
+                @foreach (\App\Services\Export\RosterExporter::BASES as $base => $label)
+                    <div class="form-check form-check-inline small">
+                        <input class="form-check-input" type="radio" name="base" value="{{ $base }}" id="roster_base_{{ $base }}" @checked($base === 'nettoyee')>
+                        <label class="form-check-label" for="roster_base_{{ $base }}">{{ $label }}</label>
+                    </div>
+                @endforeach
+                <div class="form-text">Données corrigées : corrections validées appliquées, doublons exclus. Données brutes : soumissions telles que reçues d'ODK, sans correction.</div>
+            </div>
+            <div class="list-group">
+                @foreach (\App\Services\Export\RosterExporter::rosters() as $roster => $info)
+                    <div class="list-group-item d-flex align-items-center gap-3">
+                        <div class="flex-grow-1">
+                            <div class="fw-semibold small">{{ $info['label'] }} <code class="ms-1">{{ $roster }}</code></div>
+                            <div class="small text-muted">{{ $info['description'] }} · {{ count(\App\Services\Export\RosterExporter::columns($roster)) }} colonnes</div>
+                        </div>
+                        <button name="roster" value="{{ $roster }}" class="btn btn-sm btn-outline-primary text-nowrap"><i class="bi bi-gear-wide-connected me-1"></i>Générer</button>
+                    </div>
+                @endforeach
+            </div>
+        </div>
+    </form>
+
     <form method="POST" action="{{ route('exports.store') }}" class="card mb-3 border-danger-subtle">
         @csrf
         <input type="hidden" name="type" value="{{ \App\Models\DataExport::TYPE_SQL }}">
@@ -63,7 +92,7 @@
                 @forelse ($exports as $export)
                     <tr>
                         <td class="text-muted">EXP-{{ str_pad((string) $export->id, 6, '0', STR_PAD_LEFT) }}</td>
-                        <td>{{ $export->typeLabel() }}@if (\App\Models\DataExport::hasBase($export->type))<div class="text-muted">{{ $export->groupPaths() ? 'Avec noms de groupes' : 'Sans noms de groupes' }}</div>@endif</td>
+                        <td>{{ $export->typeLabel() }}@if (\App\Models\DataExport::hasBase($export->type))<div class="text-muted">{{ $export->groupPaths() ? 'Avec noms de groupes' : 'Sans noms de groupes' }}</div>@endif @if ($export->type === \App\Models\DataExport::TYPE_ROSTER)<div class="text-muted">{{ \App\Services\Export\RosterExporter::BASES[$export->rosterBase()] }}</div>@endif</td>
                         <td class="text-nowrap">{{ $export->requester?->name ?? '—' }}<div class="text-muted">{{ $export->created_at->format('d/m/Y H:i') }}</div></td>
                         <td>
                             <span class="badge text-bg-{{ $export->statusColor() }}">{{ $export->statusLabel() }}</span>

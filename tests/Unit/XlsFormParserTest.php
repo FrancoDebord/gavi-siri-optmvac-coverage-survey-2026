@@ -77,6 +77,12 @@ class XlsFormParserTest extends TestCase
         $this->assertCount(6, $status);
     }
 
+    public function test_choice_labels_are_kept_in_every_language(): void
+    {
+        $agreed = collect($this->parsed()['choices'])->where('list_name', 'survey_status')->firstWhere('name', '0');
+        $this->assertSame(['english (en)' => 'Agreed to participate', 'french (fr)' => 'A accepté de participer à l\'enquête'], $agreed['labels']);
+    }
+
     public function test_type_splitting(): void
     {
         $parser = new XlsFormParser;

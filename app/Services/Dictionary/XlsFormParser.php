@@ -85,6 +85,8 @@ class XlsFormParser
             'list_name' => $row['list_name'] ?? '',
             'name' => $row['name'] ?? $row['$autovalue'] ?? '',
             'label' => $pick($row['label'] ?? null),
+            // Libellé dans chaque langue, comme les colonnes « label::<langue> » d'un XLSForm.
+            ...(is_array($row['label'] ?? null) ? collect($translations)->mapWithKeys(fn ($t, $i) => $t === null ? [] : ['label::'.strtolower($t) => $row['label'][$i] ?? null])->all() : []),
         ], $content['choices'] ?? []);
 
         return [
@@ -267,10 +269,17 @@ class XlsFormParser
                 fn ($v, $k) => $v !== null && $v !== '' && ! str_starts_with($k, 'label::') && ! str_starts_with($k, 'media::'),
                 ARRAY_FILTER_USE_BOTH,
             );
+            $labels = [];
+            foreach ($row as $key => $value) {
+                if (str_starts_with($key, 'label::') && $value !== null && $value !== '') {
+                    $labels[substr($key, 7)] = (string) $value;
+                }
+            }
             $choices[] = [
                 'list_name' => $list,
                 'name' => $name,
                 'label' => $this->localized($row, 'label', $language),
+                'labels' => $labels ?: null,
                 'extra' => $extra ?: null,
             ];
         }

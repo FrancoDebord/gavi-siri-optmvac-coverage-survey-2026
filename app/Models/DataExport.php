@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Services\Export\ExportPackager;
+use App\Services\Export\RosterExporter;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
@@ -20,11 +21,15 @@ class DataExport extends Model
 
     public const TYPE_SQL = 'sql';
 
+    /** Un roster seul (colonnes de la requête Access correspondante), données corrigées ou brutes. */
+    public const TYPE_ROSTER = 'roster';
+
     public const TYPES = [
         self::TYPE_RAW => 'Base brute (données source ODK)',
         self::TYPE_CLEAN => 'Base nettoyée (corrections validées appliquées)',
         self::TYPE_ARCHIVE => 'Paquet d\'archivage complet',
         self::TYPE_SQL => 'Copie complète de la base de données (SQL chiffré)',
+        self::TYPE_ROSTER => 'Export par roster',
     ];
 
     public const STATUS_PENDING = 'en_attente';
@@ -81,8 +86,24 @@ class DataExport extends Model
         return in_array($type, [self::TYPE_RAW, self::TYPE_CLEAN, self::TYPE_ARCHIVE], true);
     }
 
+    /** Roster exporté (nom de la requête Access : qryHH, qryHHCG…), pour un export par roster. */
+    public function roster(): ?string
+    {
+        return $this->options['roster'] ?? null;
+    }
+
+    /** Base d'un export par roster : « nettoyee » (données corrigées) ou « brute » (données ODK non corrigées). */
+    public function rosterBase(): string
+    {
+        return ($this->options['base'] ?? null) === 'brute' ? 'brute' : 'nettoyee';
+    }
+
     public function typeLabel(): string
     {
+        if ($this->type === self::TYPE_ROSTER) {
+            return (RosterExporter::rosters()[$this->roster()]['label'] ?? 'Roster').' ('.$this->roster().')';
+        }
+
         return self::TYPES[$this->type] ?? $this->type;
     }
 

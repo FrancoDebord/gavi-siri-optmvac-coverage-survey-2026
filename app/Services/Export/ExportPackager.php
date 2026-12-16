@@ -33,6 +33,7 @@ class ExportPackager
             DataExport::TYPE_CLEAN => "base-nettoyee-{$stamp}",
             DataExport::TYPE_ARCHIVE => "archive-donnees-{$stamp}",
             DataExport::TYPE_SQL => "copie-base-{$stamp}",
+            DataExport::TYPE_ROSTER => "roster-{$export->roster()}-{$export->rosterBase()}-{$stamp}",
         };
 
         try {
@@ -44,6 +45,7 @@ class ExportPackager
                     + self::prefix('base_nettoyee/', $exporter->writeBase("{$work}/base_nettoyee", 'nettoyee'))
                     + $exporter->writeRegistry($work) + $exporter->writeQueries($work) + $exporter->writeDictionary($work),
                 DataExport::TYPE_SQL => $this->sql($work),
+                DataExport::TYPE_ROSTER => (new RosterExporter)->on($now)->write($work, $export->roster(), $export->rosterBase()),
             };
 
             $manifest = $this->manifest($export, $work, $files);
@@ -95,7 +97,8 @@ class ExportPackager
         $revision = is_file(base_path('REVISION')) ? trim((string) file_get_contents(base_path('REVISION'))) : null;
 
         return [
-            'export' => $export->typeLabel(),
+            'export' => $export->type === DataExport::TYPE_ROSTER ? 'Export par roster : '.$export->typeLabel() : $export->typeLabel(),
+            'donnees' => $export->type === DataExport::TYPE_ROSTER ? RosterExporter::BASES[$export->rosterBase()] : null,
             'reference' => 'EXP-'.str_pad((string) $export->id, 6, '0', STR_PAD_LEFT),
             'genere_le' => now()->toIso8601String(),
             'genere_par' => $export->requester?->name,
@@ -117,6 +120,9 @@ class ExportPackager
 
     private function readme(DataExport $export, array $manifest): string
     {
+        if ($export->type === DataExport::TYPE_ROSTER) {
+            return $this->rosterReadme($export, $manifest);
+        }
         $lines = [
             $manifest['export'].' – '.$manifest['application'],
             str_repeat('=', 72),
@@ -159,6 +165,36 @@ class ExportPackager
         if ($export->type === DataExport::TYPE_SQL) {
             $lines[] = '';
             $lines[] = 'Restauration : importer base.sql dans une base MySQL vide (mysql < base.sql, ou phpMyAdmin).';
+        }
+
+        return implode("\r\n", $lines)."\r\n";
+    }
+
+    private function rosterReadme(DataExport $export, array $manifest): string
+    {
+        $lines = [
+            $manifest['export'].' – '.$manifest['application'],
+            str_repeat('=', 72),
+            'Référence : '.$manifest['reference'].' · généré le '.$manifest['genere_le'].' par '.($manifest['genere_par'] ?? '—'),
+            'Version du formulaire : '.($manifest['version_formulaire'] ?? '—').' · révision de l\'application : '.($manifest['revision_application'] ?? '—'),
+            'Données : '.$manifest['donnees'],
+            '',
+            $export->rosterBase() === 'nettoyee'
+                ? '- Données corrigées : corrections validées par le data manager appliquées, soumissions exclues (doublons) écartées.'
+                : '- Données brutes : chaque soumission telle que reçue d\'ODK, soumissions exclues comprises, sans aucune correction.',
+            '- Colonnes et ordre : ceux de la requête '.$export->roster().' de la base Access de traitement.',
+            '- Identifiants : HHID = KEY ODK Central de la soumission (uuid:…), CGID = KEY du caregiver, CHID = KEY de l\'enfant ;',
+            '  les rosters se relient par HHID, et les enfants à leur caregiver par CGID.',
+            '- Colonnes de libellés (ZS, Comm, Arron, Vill, SurveyStatus, CGRelHH, CGRelCH) : libellé anglais du choix, comme dans',
+            '  la base Access ; les autres variables de choix sont exportées en codes. Choix multiples séparés par un espace.',
+            '- Colonnes sans variable dans le formulaire (reserved_name_for_field_list_labels_*) : laissées vides.',
+            '- CSV UTF-8 (avec BOM), séparateur virgule, guillemets doubles, une ligne d\'en-tête.',
+            'Intégrité : manifest.json donne l\'empreinte SHA-256 et le nombre de lignes du fichier.',
+            '',
+            'Fichiers :',
+        ];
+        foreach ($manifest['fichiers'] as $file) {
+            $lines[] = sprintf('- %s (%d lignes) : %s', $file['fichier'], $file['lignes'], $file['description']);
         }
 
         return implode("\r\n", $lines)."\r\n";

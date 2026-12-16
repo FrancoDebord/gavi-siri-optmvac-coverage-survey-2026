@@ -8,10 +8,11 @@ class FormChoice extends Model
 {
     public $timestamps = false;
 
-    protected $fillable = ['form_version_id', 'list_name', 'name', 'label', 'extra'];
+    protected $fillable = ['form_version_id', 'list_name', 'name', 'label', 'labels', 'extra'];
 
     protected function casts(): array
     {
-        return ['extra' => 'array'];
+        // labels : libellé dans chaque langue du formulaire (« english (en) » => …), null si une seule langue.
+        return ['extra' => 'array', 'labels' => 'array'];
     }
 }

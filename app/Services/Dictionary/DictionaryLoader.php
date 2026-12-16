@@ -68,6 +68,7 @@ class DictionaryLoader
                     'list_name' => $c['list_name'],
                     'name' => $c['name'],
                     'label' => $c['label'],
+                    'labels' => ! empty($c['labels']) ? json_encode($c['labels'], JSON_UNESCAPED_UNICODE) : null,
                     'extra' => isset($c['extra']) ? json_encode($c['extra'], JSON_UNESCAPED_UNICODE) : null,
                 ], $chunk));
             }

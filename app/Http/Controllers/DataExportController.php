@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Jobs\BuildDataExportJob;
 use App\Models\AuditLog;
 use App\Models\DataExport;
+use App\Services\Export\RosterExporter;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
@@ -13,7 +14,8 @@ use Illuminate\View\View;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
 /**
- * Exports des bases (administrateur) : base brute, base nettoyée, paquet d'archivage, copie SQL chiffrée.
+ * Exports des bases (administrateur) : base brute, base nettoyée, paquet d'archivage, copie SQL chiffrée,
+ * et export d'un roster seul (colonnes des requêtes Access), données corrigées ou brutes.
  * Génération en arrière-plan ; chaque demande et chaque téléchargement sont tracés au journal d'audit.
  */
 class DataExportController extends Controller
@@ -33,16 +35,24 @@ class DataExportController extends Controller
             'zip_password' => ['required_if:type,'.DataExport::TYPE_SQL, 'nullable', 'string', 'min:12', 'max:128', 'confirmed'],
             'account_password' => ['required_if:type,'.DataExport::TYPE_SQL, 'nullable', 'string'],
             'group_paths' => ['nullable', 'boolean'],
+            'roster' => ['required_if:type,'.DataExport::TYPE_ROSTER, 'nullable', Rule::in(array_keys(RosterExporter::rosters()))],
+            'base' => ['nullable', Rule::in(array_keys(RosterExporter::BASES))],
         ], [], ['zip_password' => 'mot de passe de chiffrement', 'account_password' => 'mot de passe du compte']);
 
         if ($data['type'] === DataExport::TYPE_SQL && ! Hash::check((string) $data['account_password'], $request->user()->password)) {
             return back()->withErrors(['account_password' => 'Mot de passe du compte incorrect.']);
         }
-        if (DataExport::whereIn('status', [DataExport::STATUS_PENDING, DataExport::STATUS_RUNNING])->where('type', $data['type'])->exists()) {
+        $options = match (true) {
+            $data['type'] === DataExport::TYPE_ROSTER => ['roster' => $data['roster'], 'base' => $data['base'] ?? 'nettoyee'],
+            DataExport::hasBase($data['type']) => ['group_paths' => $request->boolean('group_paths')],
+            default => null,
+        };
+        // Un seul export en cours par type (par roster et par base pour les exports par roster).
+        if (DataExport::whereIn('status', [DataExport::STATUS_PENDING, DataExport::STATUS_RUNNING])->where('type', $data['type'])->get()
+            ->contains(fn (DataExport $e) => $data['type'] !== DataExport::TYPE_ROSTER || $e->options == $options)) {
             return back()->withErrors(['type' => 'Un export de ce type est déjà en cours de génération.']);
         }
 
-        $options = DataExport::hasBase($data['type']) ? ['group_paths' => $request->boolean('group_paths')] : null;
         $export = DataExport::create(['type' => $data['type'], 'options' => $options, 'status' => DataExport::STATUS_PENDING, 'requested_by' => $request->user()->id]);
         AuditLog::record('export.base_demande', $export, ['type' => $export->type] + ($options ?? []));
         BuildDataExportJob::dispatch($export->id, $data['type'] === DataExport::TYPE_SQL ? $data['zip_password'] : null);
