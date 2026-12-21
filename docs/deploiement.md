@@ -30,6 +30,11 @@ dans [deploy/](../deploy/).
 | **Publication** | L'archive est publiée en GitHub Release `deploy-<date>-<commit>`. Les 10 dernières sont conservées. |
 | **Installation (serveur)** | [deploy/pull-deploy.sh](../deploy/pull-deploy.sh), lancé par cron, détecte la nouvelle release, la télécharge et lance [deploy/deploy.sh](../deploy/deploy.sh) : extraction dans `releases/<date>-<commit>`, liens vers `shared/.env` et `shared/storage`, `migrate --force`, `optimize`, bascule atomique du lien `current`, `queue:restart`. Puis `APP_URL/up` doit répondre 200, sinon retour à la release précédente. Journal : `shared/storage/logs/deploy.log`. |
 
+**Version affichée.** La construction écrit dans l'archive un fichier `VERSION` (date de construction et numéro
+d'exécution du CI, ex. `2026.12.21-142`) et un fichier `REVISION` (commit). L'application les affiche en bas de
+chaque page et sur la page de connexion (« Version v2026.12.21-142 · 1c55554 »), et l'adresse `APP_URL/version` les
+renvoie en JSON : c'est le moyen le plus simple de vérifier quelle release est en ligne. En local : « dev ».
+
 Le service n'est pas interrompu : la nouvelle release est préparée à côté de l'ancienne, et le site bascule
 d'un coup quand elle est prête. Une release qui échoue n'est pas retentée : corrigez puis poussez un nouveau commit.
 

@@ -185,6 +185,8 @@ jobs:
       - name: Archive
         run: |
           echo "${GITHUB_SHA}" > REVISION
+          # Numéro de version affiché dans l'application : date de construction et numéro d'exécution du CI.
+          echo "$(date -u +%Y.%m.%d)-${GITHUB_RUN_NUMBER}" > VERSION
           tar --exclude=./.git --exclude=./.github --exclude=./node_modules --exclude=./tests \
               --exclude=./storage --exclude=./.env --exclude=./phpunit.xml \
               -czf "$RUNNER_TEMP/release.tar.gz" .

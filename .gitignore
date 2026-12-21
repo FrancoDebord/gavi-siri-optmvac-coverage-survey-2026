@@ -22,3 +22,7 @@
 Homestead.json
 Homestead.yaml
 Thumbs.db
+
+# Version de la release (écrits par le CI dans l archive)
+/VERSION
+/REVISION

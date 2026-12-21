@@ -47,6 +47,10 @@ use Illuminate\Support\Facades\Route;
 Route::get('/session/jeton', fn () => response()->json(['token' => csrf_token()])->header('Cache-Control', 'no-store'))
     ->name('session.token')->middleware('throttle:30,1');
 
+// Version déployée (numéro et commit) : contrôle du déploiement.
+Route::get('/version', fn () => response()->json(\App\Support\AppVersion::toArray())->header('Cache-Control', 'no-store'))
+    ->name('version')->middleware('throttle:30,1');
+
 // Connexion par Microsoft 365 : comptes existants et actifs du tenant de l'organisation.
 Route::middleware(['guest', 'throttle:20,1'])->group(function () {
     Route::get('/auth/microsoft', [MicrosoftLoginController::class, 'redirect'])->name('auth.microsoft');

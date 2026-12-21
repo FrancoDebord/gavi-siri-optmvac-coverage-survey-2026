@@ -35,10 +35,10 @@ class DiagnosticCommand extends Command
         $gpsFiles = is_dir($gpsDir) ? count(glob($gpsDir.DIRECTORY_SEPARATOR.'*', GLOB_NOSORT) ?: []) : 0;
         $frames = ClusterFrame::count();
         $unmatched = ClusterFrame::get(['village_ids'])->filter(fn ($f) => empty($f->village_ids))->count();
-        $revision = is_file(base_path('REVISION')) ? trim((string) file_get_contents(base_path('REVISION'))) : '—';
 
         $rows = [
-            ['Application', 'Version (REVISION)', $revision],
+            ['Application', 'Version', \App\Support\AppVersion::number()],
+            ['Application', 'Commit (REVISION)', \App\Support\AppVersion::revision() ?? '—'],
             ['Application', 'Dernière migration', (string) DB::table('migrations')->orderByDesc('id')->value('migration')],
             ['Réglages', 'Dossier', $settings],
             ['Réglages', 'village.csv / binomes.csv', $file('village.csv').' / '.$file('binomes.csv')],

@@ -57,6 +57,7 @@
 
         <footer class="px-4 pb-3 small text-muted">
             Enquête de couverture vaccinale GAVI SIRI – Round 2 · Heure locale {{ now()->format('d/m/Y H:i') }}
+            · <span title="Version de l'application{{ \App\Support\AppVersion::revision() ? ' · commit '.\App\Support\AppVersion::revision() : '' }}">Version {{ \App\Support\AppVersion::label() }}</span>
         </footer>
     </div>
 </div>

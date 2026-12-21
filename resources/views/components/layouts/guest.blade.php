@@ -22,6 +22,7 @@
                 {{ $slot }}
             </div>
         </div>
+        <p class="text-center small text-muted mt-3 mb-0">Version {{ \App\Support\AppVersion::label() }}</p>
     </div>
 </main>
 </body>

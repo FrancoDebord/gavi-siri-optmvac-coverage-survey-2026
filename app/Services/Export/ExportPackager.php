@@ -94,7 +94,7 @@ class ExportPackager
 
     private function manifest(DataExport $export, string $work, array $files): array
     {
-        $revision = is_file(base_path('REVISION')) ? trim((string) file_get_contents(base_path('REVISION'))) : null;
+        $revision = \App\Support\AppVersion::revision();
 
         return [
             'export' => $export->type === DataExport::TYPE_ROSTER ? 'Export par roster : '.$export->typeLabel() : $export->typeLabel(),
