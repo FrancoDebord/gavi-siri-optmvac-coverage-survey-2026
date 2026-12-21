@@ -100,7 +100,7 @@ Un superviseur ne vérifie jamais sa propre réponse. L'administrateur et le dat
 1. Revue de chaque réponse : cohérence avec la pièce source et avec les autres données de la soumission.
 2. Décision :
    - **Valider.**
-     - *Correction* : les corrections sont appliquées à la base nettoyée et le moteur relance les règles. Si l'anomalie a disparu, la query est **résolue**. Sinon, elle revient automatiquement à l'assigné.
+     - *Correction* : les corrections sont appliquées à la base nettoyée et le moteur relance les règles. Si l'anomalie a disparu, la query est **résolue**. Sinon, elle est **non résolue définitivement** : fermée comme « Irrésoluble », avec les données gardées telles quelles. Elle ne revient pas au binôme et n'apparaît plus chez lui. Pour la retraiter, l'administrateur la rouvre (motif obligatoire), puis il la réassigne. Après la validation finale, le moteur ne rouvre plus la query.
      - *Valeur confirmée* : la query est fermée.
      - *Exclusion* : la soumission sort de la base nettoyée et ses queries sont fermées.
    - **Rejeter** : motif obligatoire. La query revient à l'assigné et les corrections proposées sont rejetées (elles restent au registre).

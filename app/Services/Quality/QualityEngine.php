@@ -100,8 +100,8 @@ class QualityEngine
             // Les queries des soumissions exclues de la base nettoyée ne sont plus réévaluées (fermées à l'exclusion).
             $this->existing = DataQuery::withoutGlobalScope('kind')
                 ->when($householdIds !== null, fn ($q) => $q->whereIn('household_id', $householdIds ?: [0]))
-                ->where(fn ($q) => $q->whereNull('household_id')->orWhereNotIn('household_id', Household::withoutGlobalScope('included')->whereNotNull('excluded_at')->select('id')))->get(['id', 'fingerprint', 'rule_code', 'status', 'auto_closed', 'observed_value', 'assigned_to', 'suggested_source', 'escalated_at'])
-                ->mapWithKeys(fn ($q) => [$q->fingerprint => ['id' => $q->id, 'rule_code' => $q->rule_code, 'status' => $q->status, 'auto_closed' => $q->auto_closed, 'observed' => $q->observed_value, 'assigned_to' => $q->assigned_to, 'suggested_source' => $q->suggested_source, 'escalated' => $q->escalated_at !== null]])
+                ->where(fn ($q) => $q->whereNull('household_id')->orWhereNotIn('household_id', Household::withoutGlobalScope('included')->whereNotNull('excluded_at')->select('id')))->get(['id', 'fingerprint', 'rule_code', 'status', 'auto_closed', 'observed_value', 'assigned_to', 'suggested_source', 'escalated_at', 'locked_at'])
+                ->mapWithKeys(fn ($q) => [$q->fingerprint => ['id' => $q->id, 'rule_code' => $q->rule_code, 'status' => $q->status, 'auto_closed' => $q->auto_closed, 'observed' => $q->observed_value, 'assigned_to' => $q->assigned_to, 'suggested_source' => $q->suggested_source, 'escalated' => $q->escalated_at !== null, 'locked' => $q->locked_at !== null]])
                 ->all();
             $this->prepareAutoAssignment();
             $this->prepareSubmitterTeams();
@@ -314,7 +314,8 @@ class QualityEngine
         // Message et valeur attendue toujours à jour (données corrigées ou texte de la règle reformulé).
         $updates += ['observed_value' => $observed, 'message' => mb_substr($candidate->message, 0, 2000), 'expected' => $candidate->expected];
         // L'anomalie réapparaît après une fermeture automatique : la query est rouverte (et rendue à son assigné).
-        if ($existing['status'] === DataQuery::STATUS_VALIDATED && $existing['auto_closed']) {
+        // Jamais après la validation finale (verrouillée) : seul l'administrateur peut la rouvrir.
+        if ($existing['status'] === DataQuery::STATUS_VALIDATED && $existing['auto_closed'] && ! $existing['locked']) {
             $reopened = $existing['assigned_to'] ? DataQuery::STATUS_SENT : DataQuery::STATUS_OPEN;
             $updates += ['status' => $reopened, 'auto_closed' => false, 'closed_at' => null, 'resolved_at' => null, 'validated_by' => null];
             QueryEvent::create(['data_query_id' => $existing['id'], 'type' => 'system', 'from_status' => DataQuery::STATUS_VALIDATED, 'to_status' => $reopened, 'comment' => 'Anomalie de nouveau détectée : query rouverte.']);

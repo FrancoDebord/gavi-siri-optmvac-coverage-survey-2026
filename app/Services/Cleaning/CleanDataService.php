@@ -26,7 +26,7 @@ use Throwable;
 /**
  * Base nettoyée : propositions de correction (contrôlées selon le dictionnaire), décision du data manager,
  * reconstruction des ménages (source + corrections validées) et vérification des queries par le moteur :
- * la query est résolue si l'anomalie a disparu de la base nettoyée, sinon elle revient à l'assigné.
+ * la query est résolue si l'anomalie a disparu de la base nettoyée, sinon elle est fermée comme non résolue définitivement.
  */
 class CleanDataService
 {
@@ -392,6 +392,8 @@ class CleanDataService
             DataCorrection::where('superseded_by', $correction->id)->where('status', DataCorrection::STATUS_SUPERSEDED)->latest('id')->limit(1)
                 ->update(['status' => DataCorrection::STATUS_VALIDATED, 'superseded_by' => null]);
             if ($correction->data_query_id) {
+                // Refus explicite : la query n'est plus verrouillée par la validation finale, le moteur peut la rouvrir.
+                DataQuery::withoutGlobalScope('kind')->whereKey($correction->data_query_id)->update(['locked_at' => null]);
                 QueryEvent::create(['data_query_id' => $correction->data_query_id, 'user_id' => $user?->id, 'type' => 'correction',
                     'comment' => 'Correction C-'.str_pad((string) $correction->id, 6, '0', STR_PAD_LEFT).' refusée par le data manager : '.$reason]);
             }
@@ -408,6 +410,9 @@ class CleanDataService
     {
         $ids = collect($corrections)->filter(fn (DataCorrection $c) => $c->auto_applied && ! $c->reviewed_at && $c->status === DataCorrection::STATUS_VALIDATED)->pluck('id');
         DataCorrection::whereIn('id', $ids)->update(['reviewed_by' => $user->id, 'reviewed_at' => now()]);
+        // Acceptation par le data manager : validation finale, le moteur ne rouvrira plus ces queries.
+        DataQuery::withoutGlobalScope('kind')->whereIn('id', DataCorrection::whereIn('id', $ids)->whereNotNull('data_query_id')->select('data_query_id'))
+            ->where('status', DataQuery::STATUS_VALIDATED)->whereNull('locked_at')->update(['locked_at' => now()]);
 
         return $ids->count();
     }
@@ -445,7 +450,7 @@ class CleanDataService
 
     /**
      * Après validation des corrections : reconstruit les ménages, relance les règles sur la base nettoyée et
-     * conclut chaque query — résolue si l'anomalie a disparu, sinon renvoyée à l'assigné.
+     * conclut chaque query — résolue si l'anomalie a disparu, sinon non résolue définitivement (sans retour au binôme).
      *
      * @param  iterable<DataQuery>  $queries
      */
@@ -479,33 +484,48 @@ class CleanDataService
             $query->refresh();
             if ($query->status === DataQuery::STATUS_VALIDATED) {
                 // Anomalie absente de la base nettoyée : fermeture constatée par le moteur, validée par le data manager.
-                $query->update(['validated_by' => $user?->id]);
+                // Validation finale définitive : le moteur ne la rouvrira plus.
+                $query->update(['validated_by' => $user?->id, 'locked_at' => now()]);
 
                 continue;
             }
-            DB::transaction(function () use ($query, $user) {
-                $from = $query->status;
-                $query->update([
-                    'status' => $query->assigned_to ? DataQuery::STATUS_SENT : DataQuery::STATUS_OPEN,
-                    'responded_by' => null, 'responded_at' => null, 'validated_by' => null, 'resolved_at' => null, 'closed_at' => null,
-                ]);
-                QueryEvent::create([
-                    'data_query_id' => $query->id, 'user_id' => $user?->id, 'type' => 'system', 'from_status' => $from, 'to_status' => $query->status,
-                    'comment' => 'Correction appliquée à la base nettoyée, mais l\'anomalie est toujours détectée : query renvoyée pour une nouvelle réponse.',
-                ]);
-            });
+            $this->lockUnresolved($query, $user);
         }
-        // Queries qui suivaient ces corrections : fermées par le moteur si l'erreur a disparu, sinon rendues à l'agent.
+        // Queries qui suivaient ces corrections : fermées par le moteur si l'erreur a disparu, sinon non résolues
+        // définitivement (elles ne reviennent pas au binôme).
         foreach ($queries as $origin) {
             foreach (DataQuery::withoutGlobalScope('kind')->where('resolved_by_query_id', $origin->id)->get() as $dependent) {
                 if ($dependent->status === DataQuery::STATUS_VALIDATED) {
-                    $dependent->update(['validated_by' => $user?->id]);
+                    $dependent->update(['validated_by' => $user?->id, 'locked_at' => now(), 'resolved_by_query_id' => null]);
                     QueryEvent::create(['data_query_id' => $dependent->id, 'user_id' => $user?->id, 'type' => 'system',
                         'comment' => "Correction de {$origin->code} validée : l'erreur de cette query est levée."]);
+                } elseif (in_array($dependent->status, [DataQuery::STATUS_CORRECTED, DataQuery::STATUS_SUPERVISED], true)) {
+                    $this->lockUnresolved($dependent, $user, "Correction de {$origin->code} validée. ");
+                } else {
+                    $dependent->update(['resolved_by_query_id' => null]);
                 }
             }
-            $this->releaseDependents($origin, $user, 'Correction validée, mais l\'erreur de cette query est toujours détectée');
         }
         DashboardCache::bump();
+    }
+
+    /**
+     * Validation finale d'une correction qui ne lève pas l'anomalie : les données restent telles quelles (correction
+     * appliquée conservée) et la query est rangée parmi les irrésolubles, sans retour au binôme ni réapparition chez
+     * lui. L'administrateur peut la rouvrir et la réassigner.
+     */
+    private function lockUnresolved(DataQuery $query, ?User $user, string $prefix = ''): void
+    {
+        DB::transaction(function () use ($query, $user, $prefix) {
+            $from = $query->status;
+            $query->update([
+                'status' => DataQuery::STATUS_UNRESOLVABLE, 'validated_by' => $user?->id, 'resolved_at' => now(), 'closed_at' => now(),
+                'locked_at' => now(), 'auto_closed' => false, 'resolved_by_query_id' => null, 'closes_as' => null,
+            ]);
+            QueryEvent::create([
+                'data_query_id' => $query->id, 'user_id' => $user?->id, 'type' => 'system', 'from_status' => $from,
+                'to_status' => DataQuery::STATUS_UNRESOLVABLE, 'comment' => $prefix.DataQuery::LOCKED_EVENT,
+            ]);
+        });
     }
 }

@@ -14,7 +14,7 @@ ne ferme pas automatiquement celles qui existent.
   + variable. Une anomalie retrouvée garde donc la même query, sans doublon.
 - Une query dont l'anomalie n'est plus détectée (donnée corrigée dans ODK ou Kobo) est **fermée
   automatiquement** : elle passe en statut « Validée », avec un événement système dans l'historique.
-  Si l'anomalie réapparaît, une query fermée automatiquement est rouverte.
+  Si l'anomalie réapparaît, une query fermée automatiquement est rouverte, sauf après une validation finale (correction validée par le data manager) : celle-ci est définitive.
 - Les règles du dictionnaire évaluent les expressions XLSForm (`relevant`, `constraint`) avec un
   évaluateur XPath simplifié. Une expression qui utilise une fonction non prise en charge hors du
   terminal (`pulldata()`, `position()`…) est ignorée au lieu de produire une fausse alerte. Les
@@ -247,7 +247,7 @@ Les données d'ODK ne sont jamais modifiées. La plateforme conserve :
 
 **Validation.** Quand le data manager valide, les corrections s'appliquent à la base nettoyée et le moteur relance les règles sur la soumission :
 - si l'anomalie a disparu, la query est **résolue** ;
-- sinon, elle **revient à l'assigné**, et les corrections restent appliquées et tracées.
+- sinon, elle est **non résolue définitivement** : elle est fermée comme « Irrésoluble », les corrections restent appliquées et tracées (les données sont gardées telles quelles), et elle ne revient pas au binôme. Elle n'apparaît plus chez le binôme. L'administrateur peut la rouvrir puis la réassigner.
 
 Un rejet ou un « irrésoluble » rejette les corrections proposées, qui restent au registre.
 
@@ -284,4 +284,4 @@ Chaque demande et chaque téléchargement sont tracés au journal d'audit. Les f
 | Résolu | Fermée (validée) | date de validation |
 | Irrésoluble | Irrésoluble (fermée), motif obligatoire | date de la décision |
 
-Une query rouverte perd sa date de résolution. Une anomalie qui disparaît à la vérification suivante (donnée corrigée) ferme la query automatiquement ; si elle réapparaît, la query est rouverte et rendue à son assigné.
+Une query rouverte perd sa date de résolution. Une anomalie qui disparaît à la vérification suivante (donnée corrigée) ferme la query automatiquement ; si elle réapparaît, la query est rouverte et rendue à son assigné. Une query conclue par la validation finale d'une correction n'est jamais rouverte par le moteur : seul l'administrateur peut la rouvrir.

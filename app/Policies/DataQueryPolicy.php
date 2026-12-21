@@ -13,9 +13,10 @@ class DataQueryPolicy
         if ($query->reviewer_id !== null && (int) $query->reviewer_id === (int) $user->id) {
             return true;
         }
-        // Compte binôme : lecture des queries de ses agents (sans traitement).
+        // Compte binôme : lecture des queries de ses agents (sans traitement), sauf les non résolues définitivement
+        // après validation finale (masquées jusqu'à leur réouverture par l'administrateur).
         if ($user->hasRole(User::ROLE_TEAM)) {
-            return $this->ownTeam($user, $query);
+            return ! $query->isHiddenFromTeams() && $this->ownTeam($user, $query);
         }
         // Superviseur agent d'un binôme : les queries de son binôme, en plus de son périmètre.
         if ($this->ownTeam($user, $query)) {
@@ -37,7 +38,7 @@ class DataQueryPolicy
     public function respond(User $user, DataQuery $query): bool
     {
         return ($query->assigned_to !== null && (int) $query->assigned_to === (int) $user->id && $this->view($user, $query))
-            || $this->ownTeam($user, $query)
+            || (! $query->isHiddenFromTeams() && $this->ownTeam($user, $query))
             || $this->update($user, $query);
     }
 

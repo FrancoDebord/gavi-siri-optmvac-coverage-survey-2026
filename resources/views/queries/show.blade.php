@@ -49,7 +49,13 @@
                     @endif
                     <dl class="row small mb-0">
                         <dt class="col-sm-4">Code</dt><dd class="col-sm-8 fw-semibold">{{ $query->code }}</dd>
-                        <dt class="col-sm-4">Statut de résolution</dt><dd class="col-sm-8">{{ $query->resolutionLabel() }} <span class="text-muted">({{ $query->statusLabel() }})</span></dd>
+                        <dt class="col-sm-4">Statut de résolution</dt><dd class="col-sm-8">{{ $query->resolutionLabel() }} <span class="text-muted">({{ $query->statusLabel() }})</span>
+                            @if ($query->isHiddenFromTeams())
+                                <div class="small mt-1"><span class="badge text-bg-dark">Non résolue définitivement</span> Validation finale : données conservées telles quelles, query masquée aux binômes. Pour la réassigner, rouvrez-la puis affectez-la.</div>
+                            @elseif ($query->isLocked())
+                                <div class="small mt-1"><span class="badge text-bg-light border">Validation finale</span> Le moteur ne rouvrira plus cette query.</div>
+                            @endif
+                        </dd>
                         <dt class="col-sm-4">Règle</dt><dd class="col-sm-8"><span class="badge text-bg-light border">{{ $query->rule_code }}</span> {{ $query->rule?->name }}</dd>
                         <dt class="col-sm-4">Membre concerné</dt><dd class="col-sm-8">{{ \App\Exports\QueriesExport::memberLabel($query->instance_path) }}</dd>
                         <dt class="col-sm-4">Valeur(s) saisie(s)</dt>

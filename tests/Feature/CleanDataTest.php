@@ -113,18 +113,76 @@ class CleanDataTest extends TestCase
         $this->actingAs($supervisor)->get(route('corrections.index'))->assertRedirect();
     }
 
-    public function test_correction_that_does_not_remove_the_anomaly_sends_the_query_back(): void
+    public function test_correction_that_does_not_remove_the_anomaly_is_closed_for_good_and_hidden_from_the_team(): void
     {
         AppSetting::put(AppSetting::AUTO_APPLY, false);
         $query = $this->gpsQuery();
         $this->propose($query, [['variable' => 'visit_num', 'new_value' => '2', 'reason' => 'saisie']])->assertSessionHas('success');
         $this->actingAs($this->manager)->post(route('queries.status', $query), ['status' => DataQuery::STATUS_VALIDATED])->assertSessionHas('success');
 
+        // Données conservées telles quelles ; query non résolue définitivement, sans retour au binôme.
         $this->assertSame('2', Household::where('submission_uuid', 'uuid:1')->firstOrFail()->data['visit_num']);
         $query->refresh();
+        $this->assertSame(DataQuery::STATUS_UNRESOLVABLE, $query->status);
+        $this->assertNotNull($query->locked_at);
+        $this->assertNotNull($query->resolved_at);
+        $this->assertTrue($query->isHiddenFromTeams());
+        $this->assertDatabaseHas('query_events', ['data_query_id' => $query->id, 'type' => 'system', 'to_status' => DataQuery::STATUS_UNRESOLVABLE]);
+
+        // Le moteur ne la rouvre pas ; le binôme ne la voit plus, l'administration oui.
+        app(QualityEngine::class)->run('test');
+        $this->assertSame(DataQuery::STATUS_UNRESOLVABLE, $query->fresh()->status);
+        $team = Team::where('code', '46-47')->firstOrFail();
+        $this->assertFalse(DataQuery::forTeam($team)->whereKey($query->id)->exists());
+        $this->assertFalse(DataQuery::visibleTo($this->account)->whereKey($query->id)->exists());
+        $this->actingAs($this->account)->get(route('queries.show', $query))->assertForbidden();
+        $this->actingAs($this->manager)->get(route('queries.show', $query))->assertOk()->assertSee('Non résolue définitivement');
+
+        // Réouverture par l'administration : déverrouillée, rendue au binôme et de nouveau visible chez lui.
+        $this->actingAs($this->manager)->post(route('queries.status', $query), ['status' => DataQuery::STATUS_OPEN, 'comment' => 'Revisite programmée'])
+            ->assertSessionHas('success');
+        $query->refresh();
         $this->assertSame(DataQuery::STATUS_SENT, $query->status);
-        $this->assertNull($query->resolved_at);
-        $this->assertDatabaseHas('query_events', ['data_query_id' => $query->id, 'type' => 'system', 'to_status' => DataQuery::STATUS_SENT]);
+        $this->assertNull($query->locked_at);
+        $this->assertTrue(DataQuery::forTeam($team)->whereKey($query->id)->exists());
+    }
+
+    public function test_migration_closes_queries_already_sent_back_after_final_validation(): void
+    {
+        $query = $this->gpsQuery();
+        \App\Models\QueryEvent::create(['data_query_id' => $query->id, 'type' => 'system', 'from_status' => DataQuery::STATUS_CORRECTED, 'to_status' => DataQuery::STATUS_SENT,
+            'comment' => "Correction appliquée à la base nettoyée, mais l'anomalie est toujours détectée : query renvoyée pour une nouvelle réponse."]);
+        $untouched = DataQuery::where('household_code', 'TCH-SEB-01-002')->where('rule_code', 'GPS_MISSING')->firstOrFail();
+
+        $migration = require database_path('migrations/2026_12_21_090000_add_locked_at_to_data_queries.php');
+        $migration->down();
+        $migration->up();
+
+        $query->refresh();
+        $this->assertSame(DataQuery::STATUS_UNRESOLVABLE, $query->status);
+        $this->assertNotNull($query->locked_at);
+        $this->assertSame($untouched->status, $untouched->fresh()->status);
+        $this->assertNull($untouched->fresh()->locked_at);
+    }
+
+    public function test_engine_does_not_reopen_a_query_after_final_validation(): void
+    {
+        AppSetting::put(AppSetting::AUTO_APPLY, false);
+        $query = $this->gpsQuery();
+        $this->propose($query, [['variable' => 'current_location', 'new_value' => '9.31 2.49 0 5', 'reason' => 'revisite']]);
+        $this->actingAs($this->manager)->post(route('queries.status', $query), ['status' => DataQuery::STATUS_VALIDATED])->assertSessionHas('success');
+        $this->assertSame(DataQuery::STATUS_VALIDATED, $query->fresh()->status);
+        $this->assertNotNull($query->fresh()->locked_at);
+
+        // Anomalie toujours présente ailleurs : une fermeture automatique verrouillée n'est pas rouverte, une autre oui.
+        $other = DataQuery::where('household_code', 'TCH-SEB-01-002')->where('rule_code', 'GPS_MISSING')->firstOrFail();
+        $other->update(['status' => DataQuery::STATUS_VALIDATED, 'auto_closed' => true, 'locked_at' => now()]);
+        app(QualityEngine::class)->run('test');
+        $this->assertSame(DataQuery::STATUS_VALIDATED, $other->fresh()->status);
+
+        $other->update(['locked_at' => null]);
+        app(QualityEngine::class)->run('test');
+        $this->assertContains($other->fresh()->status, DataQuery::UNRESOLVED);
     }
 
     public function test_correction_that_removes_the_error_is_applied_at_once_and_can_be_refused(): void

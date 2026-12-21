@@ -28,7 +28,9 @@ use InvalidArgumentException;
  *
  * Correction proposée : la réponse porte les nouvelles valeurs (registre des corrections). À la validation, elles sont
  * appliquées à la base nettoyée et le moteur relance les règles : la query est résolue si l'anomalie a disparu,
- * sinon elle revient à l'assigné. Les données ODK ne sont jamais modifiées.
+ * sinon elle est fermée comme non résolue définitivement (irrésoluble), données corrigées conservées, sans retour au
+ * binôme ni réapparition chez lui. Après la validation finale, le moteur ne rouvre plus la query : seul l'administrateur
+ * peut la rouvrir (puis la réassigner). Les données ODK ne sont jamais modifiées.
  */
 class QueryWorkflow
 {
@@ -195,6 +197,8 @@ class QueryWorkflow
                 $query->supervised_by = $query->supervised_at = null;
                 // Rejet ou réouverture : la fermeture attendue tombe avec la réponse.
                 $query->closes_as = null;
+                // Réouverture par l'administrateur d'une query close définitivement : elle redevient visible du binôme.
+                $query->locked_at = null;
             }
             $query->validated_by = $closing ? $user?->id : null;
             if ($status === DataQuery::STATUS_SUPERVISED) {

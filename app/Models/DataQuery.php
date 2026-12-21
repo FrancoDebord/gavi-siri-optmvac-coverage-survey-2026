@@ -19,7 +19,9 @@ use Illuminate\Support\Str;
  */
 class DataQuery extends Model
 {
-    use HasFactory, HasGeographicScope;
+    use HasFactory, HasGeographicScope {
+        scopeVisibleTo as geographicVisibleTo;
+    }
 
     public const KIND = 'query';
 
@@ -92,6 +94,10 @@ class DataQuery extends Model
     /** Décisions réservées au data manager (permission « validate queries »). */
     public const DECISIONS = [self::STATUS_VALIDATED, self::STATUS_UNRESOLVABLE, self::STATUS_OPEN];
 
+    /** Événement de fermeture définitive après validation finale (anomalie toujours détectée). */
+    public const LOCKED_EVENT = "Validation finale : la correction est conservée telle quelle, mais l'anomalie est toujours détectée. "
+        ."Query non résolue définitivement : elle ne revient plus au binôme et n'apparaît plus chez lui ; l'administrateur peut la rouvrir et la réassigner.";
+
     /** Statuts considérés comme « non résolus ». */
     public const UNRESOLVED = [self::STATUS_OPEN, self::STATUS_SENT];
 
@@ -122,7 +128,7 @@ class DataQuery extends Model
         'responded_by', 'responded_at', 'supervised_by', 'supervised_at', 'validated_by', 'detected_at', 'last_detected_at',
         'suggested_value', 'suggested_source', 'suggested_note', 'suggested_by', 'suggested_at',
         'reviewer_id', 'review_assigned_by', 'review_assigned_at',
-        'resolved_at', 'closed_at', 'auto_closed', 'resolved_by_query_id', 'escalated_at', 'escalated_by',
+        'resolved_at', 'closed_at', 'locked_at', 'auto_closed', 'resolved_by_query_id', 'escalated_at', 'escalated_by',
     ];
 
     /** Observation de supervision envoyée dans les queries (cycle de résolution normal). */
@@ -208,13 +214,43 @@ class DataQuery extends Model
 
     /**
      * Queries d'un binôme : celles qui le désignent (team_id, ex. binôme du compte ODK qui a soumis la donnée), et
-     * celles de ses agents qui ne désignent pas un autre binôme.
+     * celles de ses agents qui ne désignent pas un autre binôme ; sans les non résolues définitivement.
      */
     public function scopeForTeam(Builder $query, Team $team): Builder
     {
-        return $query->where(fn (Builder $q) => $q->where('data_queries.team_id', $team->id)
+        return $this->scopeShownToTeams($query->where(fn (Builder $q) => $q->where('data_queries.team_id', $team->id)
             ->orWhere(fn (Builder $own) => $own->whereNull('data_queries.team_id')
-                ->whereIn('data_queries.collector_id', $team->collectors()->select('collectors.id'))));
+                ->whereIn('data_queries.collector_id', $team->collectors()->select('collectors.id')))));
+    }
+
+    /**
+     * Validation finale définitive : la query ne revient plus d'elle-même (le moteur ne la rouvre pas). Fermée comme
+     * irrésoluble (anomalie toujours détectée), elle est masquée aux binômes jusqu'à sa réouverture par l'administrateur.
+     */
+    public function isLocked(): bool
+    {
+        return $this->locked_at !== null;
+    }
+
+    /** Non résolue définitivement après validation finale : masquée aux binômes. */
+    public function isHiddenFromTeams(): bool
+    {
+        return $this->isLocked() && $this->status === self::STATUS_UNRESOLVABLE;
+    }
+
+    /** Queries montrées aux binômes : sans les non résolues définitivement (validation finale). */
+    public function scopeShownToTeams(Builder $query): Builder
+    {
+        return $query->where(fn (Builder $q) => $q->whereNull($this->qualifyColumn('locked_at'))
+            ->orWhere($this->qualifyColumn('status'), '!=', self::STATUS_UNRESOLVABLE));
+    }
+
+    /** Périmètre de l'utilisateur ; compte binôme : sans les queries non résolues définitivement. */
+    public function scopeVisibleTo(Builder $query, ?User $user): Builder
+    {
+        $this->geographicVisibleTo($query, $user);
+
+        return $user?->hasRole(User::ROLE_TEAM) ? $this->scopeShownToTeams($query) : $query;
     }
 
     /** Ménages concernés par un numéro de query saisi dans une recherche de soumissions (sinon aucun). */
@@ -290,6 +326,7 @@ class DataQuery extends Model
             'last_detected_at' => 'datetime',
             'resolved_at' => 'datetime',
             'closed_at' => 'datetime',
+            'locked_at' => 'datetime',
             'assigned_at' => 'datetime',
             'suggested_at' => 'datetime',
             'review_assigned_at' => 'datetime',
