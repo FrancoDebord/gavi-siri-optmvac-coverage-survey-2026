@@ -236,9 +236,29 @@ export default function queryShowPage() {
         set('comment', c.comment);
     });
 
-    // Arrondissement / village à cocher : villages de l'arrondissement coché, recherche par nom.
+    // Commune / arrondissement / village à cocher : arrondissements de la commune cochée, villages de l'arrondissement
+    // coché, recherche par nom.
     const geo = corrections?.querySelector('[data-geo]');
     if (geo) {
+        const filterArrondissements = () => {
+            if (!geo.querySelector('[data-geo-commune]')) return;
+            const commune = geo.querySelector('[data-geo-commune]:checked')?.value ?? '';
+            geo.querySelectorAll('[data-commune]').forEach((item) => {
+                item.classList.toggle('d-none', item.dataset.commune !== commune);
+            });
+        };
+        geo.querySelectorAll('[data-geo-commune]').forEach((radio) => radio.addEventListener('change', () => {
+            // Arrondissement d'une autre commune décoché (et ses villages) : à cocher dans la nouvelle commune.
+            geo.querySelectorAll('[data-commune] input:checked').forEach((r) => {
+                if (r.closest('[data-commune]').dataset.commune !== radio.value) r.checked = false;
+            });
+            const arr = geo.querySelector('[data-geo-arr]:checked')?.value ?? '';
+            geo.querySelectorAll('[data-parent] input:checked').forEach((r) => {
+                if (r.closest('[data-parent]').dataset.parent !== arr) r.checked = false;
+            });
+            filterArrondissements();
+            filterVillages();
+        }));
         const filterVillages = () => {
             const arr = geo.querySelector('[data-geo-arr]:checked')?.value ?? '';
             const term = (geo.querySelector('[data-geo-search]').value || '').trim().toLowerCase();
@@ -253,6 +273,7 @@ export default function queryShowPage() {
             filterVillages();
         }));
         geo.querySelector('[data-geo-search]').addEventListener('input', filterVillages);
+        filterArrondissements();
         filterVillages();
     }
     corrections?.addEventListener('click', (event) => {

@@ -352,16 +352,31 @@
                                     <div data-correction-rows>
                                         @if ($geoField)
                                             <div class="border rounded p-2 mb-2 bg-light-subtle" data-correction-row data-geo>
-                                                <div class="small fw-semibold mb-1">Cochez le bon arrondissement et le bon village ; corrigez l'identifiant ménage{{ $geoField['sub_var'] ? ' ou la sous-grappe sélectionnée' : '' }} si besoin</div>
+                                                <div class="small fw-semibold mb-1">Cochez {{ $geoField['commune_var'] ? 'la bonne commune, ' : '' }}le bon arrondissement et le bon village ; corrigez l'identifiant ménage{{ $geoField['sub_var'] ? ' ou la sous-grappe sélectionnée' : '' }} si besoin</div>
+                                                @if ($geoField['commune_var'])
+                                                    {{-- Commune : la commune déclarée peut être fausse (village d'une autre commune). --}}
+                                                    <input type="hidden" name="corrections[59][variable]" value="{{ $geoField['commune_var'] }}">
+                                                    <input type="hidden" name="corrections[59][optional]" value="1">
+                                                    <input type="hidden" name="corrections[59][group]" value="geo">
+                                                    <div class="small text-muted">{{ $geoField['commune_label'] }}</div>
+                                                    <div class="geo-choices border rounded bg-body p-2 mb-2" style="max-height: 150px; overflow:auto">
+                                                        @foreach ($geoField['communes'] as $choice)
+                                                            <div class="form-check">
+                                                                <input class="form-check-input" type="radio" name="corrections[59][new_value]" id="com-{{ $choice['code'] }}" value="{{ $choice['code'] }}" data-geo-commune @checked($choice['code'] === $geoField['commune_selected'])>
+                                                                <label class="form-check-label" for="com-{{ $choice['code'] }}">{{ $choice['label'] }} @if ($choice['code'] === $geoField['commune_current'])<span class="badge text-bg-light border">saisie</span>@endif @if ($geoField['village_home_commune'] !== '' && $choice['code'] === $geoField['village_home_commune'] && $choice['code'] !== $geoField['commune_current'])<span class="badge text-bg-warning-subtle text-warning-emphasis border">commune du village saisi</span>@endif</label>
+                                                            </div>
+                                                        @endforeach
+                                                    </div>
+                                                @endif
                                                 <input type="hidden" name="corrections[60][variable]" value="{{ $geoField['arr_var'] }}">
                                                 <input type="hidden" name="corrections[60][optional]" value="1">
                                                 <input type="hidden" name="corrections[60][group]" value="geo">
                                                 <div class="small text-muted">{{ $geoField['arr_label'] }}</div>
                                                 <div class="geo-choices border rounded bg-body p-2 mb-2" style="max-height: 180px; overflow:auto">
                                                     @foreach ($geoField['arrondissements'] as $choice)
-                                                        <div class="form-check">
+                                                        <div class="form-check" data-commune="{{ $choice['parent'] }}">
                                                             <input class="form-check-input" type="radio" name="corrections[60][new_value]" id="arr-{{ $choice['code'] }}" value="{{ $choice['code'] }}" data-geo-arr @checked($choice['code'] === $geoField['arr_selected'])>
-                                                            <label class="form-check-label" for="arr-{{ $choice['code'] }}">{{ $choice['label'] }} @if ($choice['code'] === $geoField['arr_current'])<span class="badge text-bg-light border">saisi</span>@endif</label>
+                                                            <label class="form-check-label" for="arr-{{ $choice['code'] }}">{{ $choice['label'] }} @if ($choice['code'] === $geoField['arr_current'])<span class="badge text-bg-light border">saisi</span>@endif @if ($geoField['village_home_arr'] !== '' && $choice['code'] === $geoField['village_home_arr'] && $choice['code'] !== $geoField['arr_current'])<span class="badge text-bg-warning-subtle text-warning-emphasis border">arrondissement du village saisi</span>@endif</label>
                                                         </div>
                                                     @endforeach
                                                 </div>

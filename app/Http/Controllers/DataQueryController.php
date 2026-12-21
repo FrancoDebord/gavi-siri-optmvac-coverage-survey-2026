@@ -387,7 +387,7 @@ class DataQueryController extends Controller
         }
         if ($geo) {
             $geoKeys = [];
-            foreach (['arr_var' => 'arr_selected', 'village_var' => 'village_selected', 'code_var' => 'code_proposed', 'sub_var' => 'sub_selected'] as $var => $key) {
+            foreach (['commune_var' => 'commune_selected', 'arr_var' => 'arr_selected', 'village_var' => 'village_selected', 'code_var' => 'code_proposed', 'sub_var' => 'sub_selected'] as $var => $key) {
                 if (! $geo[$var]) {
                     continue;
                 }
@@ -414,12 +414,56 @@ class DataQueryController extends Controller
         return [$previous, $geo, $agent];
     }
 
+    /**
+     * Commune, arrondissement ou village corrigé : la localisation obtenue doit être cohérente (arrondissement de la
+     * commune, village de l'arrondissement), sinon la correction ne lèverait pas l'erreur.
+     *
+     * @param  list<array<string, mixed>>  $corrections
+     */
+    private function checkGeoConsistency(DataQuery $query, array $corrections): void
+    {
+        $vars = ['commune' => Map::var('commune'), 'arr' => Map::var('arrondissement'), 'village' => Map::var('village')];
+        $given = [];
+        foreach ($corrections as $row) {
+            if (empty($row['instance_path']) && ($key = array_search($row['variable'] ?? null, $vars, true)) !== false) {
+                $given[$key] = trim((string) ($row['new_value'] ?? ''));
+            }
+        }
+        if (! $query->household || in_array(null, $vars, true)) {
+            return;
+        }
+        $clean = app(CleanDataService::class)->cleanSubmission($query->household);
+        $current = array_map(fn ($var) => (string) ($clean->data[$var] ?? ''), $vars);
+        $value = [];
+        foreach ($current as $key => $old) {
+            $value[$key] = ($given[$key] ?? '') !== '' ? $given[$key] : $old;
+        }
+        // Rien de changé dans la localisation (ex. seul l'identifiant ménage corrigé) : pas de contrôle.
+        if ($value === $current) {
+            return;
+        }
+        $dictionary = Dictionary::current();
+        $rows = fn (string $var) => collect(($def = $dictionary->variable($var)) ? $dictionary->choiceRows($def['list_name']) : [])->keyBy(fn ($r) => (string) $r['name']);
+        [$communes, $arrs, $villages] = [$rows($vars['commune']), $rows($vars['arr']), $rows($vars['village'])];
+        $name = fn ($list, $code) => trim(strip_tags((string) ($list[$code]['label'] ?? ''))) ?: $code;
+        $arr = $arrs[$value['arr']] ?? null;
+        if ($arr && $value['commune'] !== '' && $communes->isNotEmpty()
+            && (string) ($arr['extra']['l2'] ?? $arr['extra'][$vars['commune']] ?? $value['commune']) !== $value['commune']) {
+            throw new InvalidArgumentException("L'arrondissement {$name($arrs, $value['arr'])} n'appartient pas à la commune {$name($communes, $value['commune'])} : cochez un arrondissement de cette commune.");
+        }
+        $village = $villages[$value['village']] ?? null;
+        if ($village && $value['arr'] !== '' && (string) ($village['extra']['parent'] ?? $value['arr']) !== $value['arr']) {
+            throw new InvalidArgumentException("Le village {$name($villages, $value['village'])} n'appartient pas à l'arrondissement {$name($arrs, $value['arr'])} : cochez un village de cet arrondissement.");
+        }
+    }
+
     /** Règles portant sur la localisation (village, arrondissement, grappe) : correction par listes à cocher. */
     public const GEO_RULES = ['GEO_HIERARCHY', 'HH_CODE', 'GPS_CLUSTER_DISTANCE', 'TEAM_VILLAGE'];
 
     /**
-     * Arrondissement et village à cocher (listes du dictionnaire) : arrondissements de la commune déclarée, villages
-     * de chacun (filtre « parent » du formulaire), valeurs actuelles cochées.
+     * Commune, arrondissement et village à cocher (listes du dictionnaire) : toutes les communes, les arrondissements
+     * de chacune (filtre « l2 » du formulaire) et les villages de chacun (filtre « parent »), valeurs actuelles
+     * cochées. La commune déclarée peut être fausse : les listes ne se limitent pas à elle.
      */
     private function geoField(DataQuery $query): ?array
     {
@@ -427,25 +471,29 @@ class DataQueryController extends Controller
         [$arrVar, $villageVar, $communeVar] = [Map::var('arrondissement'), Map::var('village'), Map::var('commune')];
         $arrDef = $arrVar ? $dictionary->variable($arrVar) : null;
         $villageDef = $villageVar ? $dictionary->variable($villageVar) : null;
+        $communeDef = $communeVar ? $dictionary->variable($communeVar) : null;
         $geoRule = in_array($query->rule_code, self::GEO_RULES, true) && ($query->rule_code !== 'TEAM_VILLAGE' || $query->variable === $villageVar);
         if (! $query->household || ! $arrDef || ! $villageDef || ! ($geoRule || in_array($query->variable, [$arrVar, $villageVar], true))) {
             return null;
         }
         $clean = app(CleanDataService::class)->cleanSubmission($query->household);
-        $commune = (string) ($clean->data[$communeVar] ?? '');
+        $communeCurrent = (string) ($clean->data[$communeVar] ?? '');
+        $arrCommune = fn (array $r) => (string) ($r['extra']['l2'] ?? $r['extra'][$communeVar] ?? '');
         $arrondissements = collect($dictionary->choiceRows($arrDef['list_name']));
-        $inCommune = $arrondissements->filter(fn ($r) => (string) ($r['extra']['l2'] ?? $r['extra'][$communeVar] ?? '') === $commune);
-        $arrondissements = $inCommune->isNotEmpty() ? $inCommune : $arrondissements;
-        $codes = $arrondissements->pluck('name')->all();
+        $communeOf = $arrondissements->mapWithKeys(fn ($r) => [(string) $r['name'] => $arrCommune($r)]);
         $villages = collect($dictionary->choiceRows($villageDef['list_name']))
-            ->filter(fn ($r) => in_array((string) ($r['extra']['parent'] ?? ''), $codes, true))
+            ->filter(fn ($r) => $communeOf->has((string) ($r['extra']['parent'] ?? '')))
             ->sortBy(fn ($r) => mb_strtolower((string) $r['label']));
         $label = fn ($r) => trim(strip_tags((string) $r['label'])) ?: $r['name'];
         $arrCurrent = (string) ($clean->data[$arrVar] ?? '');
         $villageCurrent = (string) ($clean->data[$villageVar] ?? '');
-        // Village proposé (ex. d'après l'identifiant ménage) : pré-coché avec son arrondissement, s'il est de la commune.
+        // Village proposé (ex. d'après l'identifiant ménage) : pré-coché avec son arrondissement et sa commune.
         $proposed = $query->variable === $villageVar && $query->suggested_value !== null
             ? $villages->first(fn ($r) => (string) $r['name'] === (string) $query->suggested_value) : null;
+        $arrSelected = $proposed ? (string) $proposed['extra']['parent'] : $arrCurrent;
+        // Arrondissement et commune du village saisi (signalés : la commune ou l'arrondissement déclarés peuvent être faux).
+        $villageHomeArr = (string) ($villages->first(fn ($r) => (string) $r['name'] === $villageCurrent)['extra']['parent'] ?? '');
+        $communes = $communeDef ? collect($dictionary->choiceRows($communeDef['list_name'])) : collect();
 
         $codeVar = Map::var('id_menage');
         $codeCurrent = (string) ($clean->data[$codeVar] ?? '');
@@ -464,7 +512,14 @@ class DataQueryController extends Controller
             'code_var' => $codeVar,
             'code_current' => $codeCurrent,
             'code_proposed' => $query->variable === $codeVar && $query->suggested_value !== null ? (string) $query->suggested_value : HouseholdCode::normalize($codeCurrent),
-            'arr_selected' => $proposed ? (string) $proposed['extra']['parent'] : $arrCurrent,
+            'arr_selected' => $arrSelected,
+            'commune_var' => $communes->isNotEmpty() ? $communeVar : null,
+            'commune_label' => $communeDef ? trim(strip_tags((string) $communeDef['label'])) : null,
+            'commune_current' => $communeCurrent,
+            'commune_selected' => $proposed ? ($communeOf[$arrSelected] ?? $communeCurrent) : $communeCurrent,
+            'village_home_arr' => $villageHomeArr,
+            'village_home_commune' => $communeOf[$villageHomeArr] ?? '',
+            'communes' => $communes->sortBy(fn ($r) => mb_strtolower((string) $r['label']))->map(fn ($r) => ['code' => (string) $r['name'], 'label' => $label($r)])->values()->all(),
             'village_selected' => $proposed ? (string) $proposed['name'] : $villageCurrent,
             'village_proposed' => $proposed ? (string) $proposed['name'] : null,
             'arr_var' => $arrVar,
@@ -473,7 +528,7 @@ class DataQueryController extends Controller
             'village_label' => trim(strip_tags((string) $villageDef['label'])),
             'arr_current' => $arrCurrent,
             'village_current' => $villageCurrent,
-            'arrondissements' => $arrondissements->sortBy(fn ($r) => mb_strtolower((string) $r['label']))->map(fn ($r) => ['code' => $r['name'], 'label' => $label($r)])->values()->all(),
+            'arrondissements' => $arrondissements->sortBy(fn ($r) => mb_strtolower((string) $r['label']))->map(fn ($r) => ['code' => $r['name'], 'label' => $label($r), 'parent' => $arrCommune($r)])->values()->all(),
             'villages' => $villages->map(fn ($r) => ['code' => $r['name'], 'label' => $label($r), 'parent' => (string) $r['extra']['parent']])->values()->all(),
         ];
     }
@@ -876,6 +931,9 @@ class DataQueryController extends Controller
             }
             $status = $request->validated('status');
             $comment = $request->validated('comment');
+            if ($status === DataQuery::STATUS_CORRECTED) {
+                $this->checkGeoConsistency($query, $corrections);
+            }
             // Dose non reçue (confirmé sur le carnet) : corrections construites ici, d'après le formulaire (« reçu ? » à
             // Non, questions qui ne s'affichent plus vidées), motif « vérifié sur le carnet » seul.
             if ($status === DataQuery::STATUS_CORRECTED && in_array($query->rule_code, DoseNotReceived::RULES, true)
