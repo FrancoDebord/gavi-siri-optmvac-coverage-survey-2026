@@ -100,6 +100,9 @@ class DataExport extends Model
 
     public function typeLabel(): string
     {
+        if ($this->type === self::TYPE_ROSTER && $this->roster() === RosterExporter::ALL) {
+            return 'Tous les rosters ('.implode(', ', array_keys(RosterExporter::rosters())).')';
+        }
         if ($this->type === self::TYPE_ROSTER) {
             return (RosterExporter::rosters()[$this->roster()]['label'] ?? 'Roster').' ('.$this->roster().')';
         }

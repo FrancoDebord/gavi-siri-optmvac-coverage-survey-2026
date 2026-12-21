@@ -35,7 +35,7 @@ class DataExportController extends Controller
             'zip_password' => ['required_if:type,'.DataExport::TYPE_SQL, 'nullable', 'string', 'min:12', 'max:128', 'confirmed'],
             'account_password' => ['required_if:type,'.DataExport::TYPE_SQL, 'nullable', 'string'],
             'group_paths' => ['nullable', 'boolean'],
-            'roster' => ['required_if:type,'.DataExport::TYPE_ROSTER, 'nullable', Rule::in(array_keys(RosterExporter::rosters()))],
+            'roster' => ['required_if:type,'.DataExport::TYPE_ROSTER, 'nullable', Rule::in([...array_keys(RosterExporter::rosters()), RosterExporter::ALL])],
             'base' => ['nullable', Rule::in(array_keys(RosterExporter::BASES))],
         ], [], ['zip_password' => 'mot de passe de chiffrement', 'account_password' => 'mot de passe du compte']);
 

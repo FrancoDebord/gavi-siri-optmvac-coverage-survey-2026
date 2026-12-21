@@ -32,7 +32,10 @@
     <form method="POST" action="{{ route('exports.store') }}" class="card mb-3">
         @csrf
         <input type="hidden" name="type" value="{{ \App\Models\DataExport::TYPE_ROSTER }}">
-        <div class="card-header"><i class="bi bi-table me-1"></i>Export des données par Roster</div>
+        <div class="card-header d-flex align-items-center gap-2">
+            <span class="flex-grow-1"><i class="bi bi-table me-1"></i>Export des données par Roster</span>
+            <button name="roster" value="{{ \App\Services\Export\RosterExporter::ALL }}" class="btn btn-sm btn-primary text-nowrap"><i class="bi bi-file-earmark-zip me-1"></i>Tous les rosters en un ZIP</button>
+        </div>
         <div class="card-body">
             <p class="small text-muted mb-2">Un fichier CSV par roster, avec les colonnes des requêtes de la base Access de traitement, dans le même ordre. Identifiants HHID (ménage), CGID (caregiver) et CHID (enfant) : KEY d'ODK Central.</p>
             <div class="mb-3">

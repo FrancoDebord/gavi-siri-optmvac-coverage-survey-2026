@@ -350,6 +350,26 @@ class DataExportTest extends TestCase
         $this->actingAs($this->admin)->post(route('exports.store'), ['type' => DataExport::TYPE_ROSTER, 'roster' => 'inconnu'])->assertSessionHasErrors('roster');
     }
 
+    public function test_all_rosters_in_one_zip(): void
+    {
+        $this->actingAs($this->admin)->get(route('exports.index'))->assertOk()->assertSee('Tous les rosters en un ZIP');
+        $this->actingAs($this->admin)->post(route('exports.store'), ['type' => DataExport::TYPE_ROSTER, 'roster' => RosterExporter::ALL, 'base' => 'brute'])
+            ->assertRedirect(route('exports.index'));
+        $export = DataExport::where('type', DataExport::TYPE_ROSTER)->latest('id')->firstOrFail();
+        $this->assertSame(DataExport::STATUS_DONE, $export->status, (string) $export->error);
+        $this->assertSame('roster-tous-brute-', substr($export->file_name, 0, 18));
+        $this->assertStringStartsWith('Tous les rosters', $export->typeLabel());
+
+        $zip = $this->zip($export);
+        foreach (array_keys(RosterExporter::rosters()) as $roster) {
+            $content = (string) $zip->getFromName((new RosterExporter)->on(now())->fileName($roster, 'brute'));
+            $this->assertSame(RosterExporter::columns($roster), str_getcsv(strtok(substr($content, 3), "\n"), ',', '"', ''), $roster);
+        }
+        $this->assertCount(5, $export->manifest['fichiers']);
+        $this->assertCount(3, $this->csv($zip, (new RosterExporter)->on(now())->fileName('qryHH', 'brute')));
+        $this->assertStringContainsString('Un fichier par roster', $zip->getFromName('LISEZMOI.txt'));
+    }
+
     public function test_registry_excel_export(): void
     {
         $this->correct('uuid:1', 'GPS_MISSING', [['variable' => 'current_location', 'new_value' => '9.31 2.49 0 5', 'reason' => 'revisite']]);

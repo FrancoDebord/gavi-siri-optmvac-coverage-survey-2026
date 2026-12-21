@@ -30,6 +30,9 @@ class RosterExporter
         'CGRelHH' => 'cg_rel_hh', 'CGRelCH' => 'caregiver_relationship_to_child',
     ];
 
+    /** Valeur de l'option « roster » pour exporter tous les rosters dans un seul ZIP. */
+    public const ALL = 'tous';
+
     /** Langue des libellés, comme dans la base Access. */
     public const LABEL_LANGUAGE = 'English';
 
@@ -129,6 +132,16 @@ class RosterExporter
     public function fileName(string $roster, string $base): string
     {
         return "{$roster}_{$base}_".$this->date->format('Ymd').'.csv';
+    }
+
+    /**
+     * Écrit tous les rosters dans $dir (un CSV chacun).
+     *
+     * @return array<string, array{rows: int, description: string}>
+     */
+    public function writeAll(string $dir, string $base): array
+    {
+        return collect(array_keys(self::rosters()))->reduce(fn (array $files, string $roster) => $files + $this->write($dir, $roster, $base), []);
     }
 
     /**
