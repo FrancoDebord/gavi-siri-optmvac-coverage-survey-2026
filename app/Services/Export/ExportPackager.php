@@ -5,6 +5,7 @@ namespace App\Services\Export;
 use App\Models\DataCorrection;
 use App\Models\DataExport;
 use App\Services\Dictionary\Dictionary;
+use App\Support\AppVersion;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Str;
 use RuntimeException;
@@ -96,7 +97,7 @@ class ExportPackager
 
     private function manifest(DataExport $export, string $work, array $files): array
     {
-        $revision = \App\Support\AppVersion::revision();
+        $revision = AppVersion::revision();
 
         return [
             'export' => $export->type === DataExport::TYPE_ROSTER ? 'Export par roster : '.$export->typeLabel() : $export->typeLabel(),
@@ -167,6 +168,9 @@ class ExportPackager
         if ($export->type === DataExport::TYPE_SQL) {
             $lines[] = '';
             $lines[] = 'Restauration : importer base.sql dans une base MySQL vide (mysql < base.sql, ou phpMyAdmin).';
+            $lines[] = 'Les tables au format ODK (odk_brut_*, odk_net_*) ne sont pas copiées : elles se recalculent depuis les';
+            $lines[] = 'soumissions et le registre des corrections (php artisan gavi:odk-tables). L\'historique des versions reçues';
+            $lines[] = '(odk_brut_versions) est copié.';
         }
 
         return implode("\r\n", $lines)."\r\n";

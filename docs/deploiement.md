@@ -127,6 +127,11 @@ cd /home/cp2164318p43/gavi-coverage2/current && /usr/local/bin/php artisan queue
 Si la base est neuve (non importée), une seule fois :
 `php artisan db:seed --force && php artisan gavi:load-dictionary` dans `current`.
 
+Tables au format ODK (`odk_brut_*`, `odk_net_*`) : le déploiement crée l'historique `odk_brut_versions` (migration),
+mais ne construit pas les tables, ce qui prend plusieurs minutes. Après le premier déploiement qui les apporte, une
+seule fois dans `current` : `php artisan gavi:odk-tables`. Elles sont ensuite reconstruites chaque nuit à 01h30 par
+`schedule:run`.
+
 ## 2. GitHub
 
 **Un secret** (**Settings › Secrets and variables › Actions › New repository secret**) :

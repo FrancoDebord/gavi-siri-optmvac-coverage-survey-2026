@@ -57,7 +57,9 @@ Tablettes ODK Collect ──► ODK Central (source, jamais modifiée)
 
 - **Réception** : synchronisation automatique depuis ODK Central (ou import de fichier). Chaque soumission est identifiée par son UUID ODK. Une soumission inchangée n'est pas réécrite.
 - **Base brute** : la soumission normalisée telle que reçue et la réponse ODK brute.
+- **Historique des versions reçues** (table `odk_brut_versions`) : chaque contenu différent reçu pour une soumission (modification sur ODK Central, changement d'état de revue) y est ajouté, tel que reçu, et n'est jamais modifié ni supprimé. La base brute garde la version courante ; l'historique garde aussi les précédentes. Les versions écrasées avant la mise en place de l'historique (23/12/2026) ne sont pas connues de la plateforme ; ODK Central conserve les siennes.
 - **Base nettoyée** : elle est reconstruite à chaque réception et après chaque validation. Une resynchronisation n'efface donc jamais une correction. Si une valeur change dans ODK après correction, la correction est suspendue (« en conflit ») et soumise à revue.
+- **Tables au format ODK** : les bases brute et nettoyée sont aussi disponibles dans la base de données, au format de l'export CSV d'ODK Central : une table par niveau du formulaire (ménages, puis une par repeat), avec exactement les noms de variables d'ODK, liées par `KEY` / `PARENT_KEY`. Les tables `odk_brut_*` contiennent les données telles que reçues, doublons compris. Les tables `odk_net_*` contiennent les données avec les corrections validées appliquées ; les doublons exclus y restent, signalés par la colonne `_exclue` = 1. Une variable reçue absente du dictionnaire reçoit sa propre colonne. Ces tables sont recalculées chaque nuit, et à la demande, depuis la base brute et le registre des corrections (`php artisan gavi:odk-tables`) ; elles ne sont jamais la source d'une correction.
 
 ## 6. Contrôle qualité
 
@@ -92,7 +94,7 @@ Les doublons sont exclus de la base nettoyée par une correction du même regist
 ## 9. Gel de la base et versions
 
 - **Gel** : l'administrateur gèle la base avec un motif et une signature. Le gel ouvre la version Vn, enregistre l'état de la base (ménages, exclusions, corrections, queries en suspens) et génère automatiquement le paquet d'archivage de la version. L'empreinte SHA-256 de ce paquet identifie la version.
-- **Pendant le gel** : aucune correction ni exclusion n'est possible, et les synchronisations n'écrivent plus dans la base.
+- **Pendant le gel** : aucune correction ni exclusion n'est possible, et les synchronisations n'écrivent plus dans la base. Seul l'historique des versions reçues continue d'être complété, pour qu'aucune version reçue ne soit perdue.
 - **Dégel** : l'administrateur dégèle avec un motif et une signature. Les changements reçus d'ODK sont repris à la synchronisation suivante, et le gel suivant ouvre la version Vn+1.
 - **Préalable au gel final** : zéro query non résolue, zéro réponse à valider, zéro correction proposée ou en conflit, ou bien un écart justifié et approuvé par l'investigateur principal.
 
@@ -103,7 +105,7 @@ Les doublons sont exclus de la base nettoyée par une correction du même regist
 | Base brute | Soumissions telles que reçues, doublons compris, au format de l'export CSV d'ODK Central | Administrateur |
 | Base nettoyée | Même format ODK Central, corrections appliquées, doublons exclus, registre joint | Administrateur |
 | Paquet d'archivage | Bases brute et nettoyée, registre, queries et historique, observations, dictionnaire | Administrateur |
-| Copie SQL | Toutes les tables, ZIP chiffré AES-256, mot de passe non conservé | Administrateur (signature) |
+| Copie SQL | Toutes les tables, historique des versions reçues compris, sauf les tables au format ODK (`odk_brut_*`, `odk_net_*`), recalculables ; ZIP chiffré AES-256, mot de passe non conservé | Administrateur (signature) |
 | Registre des corrections (Excel) | Registre filtré | Data manager, investigateur principal |
 
 - **Format des fichiers** : les bases brute et nettoyée reprennent exactement l'export CSV d'ODK Central (toutes les variables du dictionnaire, colonnes système SubmissionDate, KEY, PARENT_KEY…, UTF-8 sans BOM). Les colonnes portent le nom de la variable ; l'administrateur peut, à la demande, garder les noms de groupes (option d'ODK Central, ex. section2-cg-cg_consent-firstname). Les autres fichiers sont en CSV UTF-8. Chaque ZIP contient un manifeste qui donne l'empreinte SHA-256 et le nombre de lignes de chaque fichier, la version du formulaire, la révision logicielle, l'auteur et la date.
@@ -141,7 +143,7 @@ Les tableaux de bord de la plateforme les présentent ; ils sont revus *[à comp
 | Attribuable | Comptes nominatifs ; auteur de chaque réponse, validation, correction et export. |
 | Lisible | Registre, historique et exports en clair (CSV/Excel) ; libellés du dictionnaire. |
 | Contemporain | Horodatage automatique de chaque action. |
-| Original | Source ODK intacte ; base brute et réponse ODK brute conservées. |
+| Original | Source ODK intacte ; base brute et réponse ODK brute conservées ; chaque version reçue d'une soumission gardée dans l'historique, jamais écrasée. |
 | Exact | Contrôle des valeurs saisies selon le dictionnaire ; vérification par le moteur après correction. |
 | Complet | Rien n'est supprimé : corrections remplacées, rejetées ou en conflit restent au registre ; doublons exclus et non effacés. |
 | Cohérent | Même notation des membres (chemin) dans les queries, le registre et les exports ; ordre de validation reproductible. |

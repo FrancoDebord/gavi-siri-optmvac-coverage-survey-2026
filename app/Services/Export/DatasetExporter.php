@@ -115,11 +115,12 @@ class DatasetExporter
      *
      * @param  list<string>|null  $tables  tables à parcourir (toutes si null)
      * @param  callable(string $table, array $row, array $keys, NormalizedSubmission $s, array $raw, string $root): void  $emit
+     * @param  bool  $withExcluded  base nettoyée : garder aussi les soumissions exclues (repérables par DataCorrection::EXCLUSION dans $s->data)
      */
-    public function eachRow(bool $clean, ?array $tables, callable $emit): void
+    public function eachRow(bool $clean, ?array $tables, callable $emit, bool $withExcluded = false): void
     {
         $applier = new CorrectionApplier;
-        ($clean ? Household::query() : Household::withoutGlobalScope('included'))->orderBy('id')
+        ($clean && ! $withExcluded ? Household::query() : Household::withoutGlobalScope('included'))->orderBy('id')
             ->chunk(200, function ($chunk) use ($clean, $applier, $tables, $emit) {
                 foreach ($chunk as $household) {
                     $source = SourceSnapshot::of($household);

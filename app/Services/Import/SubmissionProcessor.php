@@ -85,6 +85,9 @@ class SubmissionProcessor
      */
     public function process(NormalizedSubmission $submission, array $origin = []): string
     {
+        // Historique des versions reçues d'ODK : toujours gardé, même base gelée (la base de travail n'est pas touchée).
+        SubmissionHistory::record($submission);
+
         // Base gelée : rien n'est écrit ; les changements d'ODK seront repris au dégel (empreinte de contenu).
         if ($this->frozen ??= DataLock::isFrozen()) {
             return self::UNCHANGED;

@@ -2,6 +2,7 @@
 
 namespace App\Services\Export;
 
+use App\Services\Import\SubmissionHistory;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
@@ -14,6 +15,17 @@ class SqlDumper
 {
     /** Tables techniques non sauvegardées (reconstruites à l'usage). */
     public const SKIPPED = ['cache', 'cache_locks', 'sessions', 'jobs', 'job_batches'];
+
+    /**
+     * Tables au format ODK (odk_brut_*, odk_net_*) : recalculées depuis les soumissions et le registre des corrections
+     * (php artisan gavi:odk-tables), donc non sauvegardées. L'historique des versions reçues (odk_brut_versions) ne se
+     * recalcule pas : il est sauvegardé.
+     */
+    public static function derived(string $table): bool
+    {
+        return $table !== SubmissionHistory::TABLE
+            && collect(OdkTablesBuilder::PREFIXES)->contains(fn ($prefix) => str_starts_with($table, $prefix));
+    }
 
     /** @return array<string, int> table => nombre de lignes */
     public function dump(string $path): array
@@ -34,7 +46,7 @@ class SqlDumper
 
         // MySQL : seulement les tables de la base de l'application (un hébergement peut en avoir plusieurs).
         $schema = DB::connection()->getDriverName() === 'sqlite' ? null : DB::connection()->getDatabaseName();
-        $tables = collect(Schema::getTableListing(schema: $schema, schemaQualified: false))->reject(fn ($t) => in_array($t, self::SKIPPED, true) || str_starts_with($t, 'sqlite_'))->sort()->values();
+        $tables = collect(Schema::getTableListing(schema: $schema, schemaQualified: false))->reject(fn ($t) => in_array($t, self::SKIPPED, true) || str_starts_with($t, 'sqlite_') || self::derived($t))->sort()->values();
         foreach ($tables as $table) {
             $quoted = $driver === 'mysql' ? "`{$table}`" : "\"{$table}\"";
             fwrite($handle, "-- Table {$table}\nDROP TABLE IF EXISTS {$quoted};\n");
