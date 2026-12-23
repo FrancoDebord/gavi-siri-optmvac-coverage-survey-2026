@@ -6,6 +6,7 @@ use App\Models\DataCorrection;
 use App\Models\DataQuery;
 use App\Models\Household;
 use App\Models\User;
+use App\Services\Cleaning\CleanDataService;
 use App\Services\Export\DatasetExporter;
 use App\Services\Export\SqlDumper;
 use App\Services\Import\NormalizedSubmission;
@@ -122,6 +123,68 @@ class OdkTablesTest extends TestCase
 
         $this->assertSame('1', DB::table('odk_brut_menages')->where('KEY', 'uuid:2')->value('visit_num'));
         $this->assertSame('2', DB::table('odk_net_menages')->where('KEY', 'uuid:2')->value('visit_num'));
+    }
+
+    public function test_nothing_is_written_before_the_first_build(): void
+    {
+        $this->process('uuid:2', 'TCH-SEB-01-002', ['visit_num' => '2']);
+        $this->assertFalse(Schema::hasTable('odk_brut_menages'));
+        $this->assertFalse(Schema::hasTable('odk_net_menages'));
+    }
+
+    public function test_tables_follow_receptions_corrections_and_exclusions_in_real_time(): void
+    {
+        $this->artisan('gavi:odk-tables')->assertSuccessful();
+        $value = fn (string $kind, string $key, string $column) => DB::table("odk_{$kind}_menages")->where('KEY', $key)->value($column);
+
+        // Soumission modifiée sur Central : ses lignes sont remplacées, sans doublon.
+        $this->process('uuid:2', 'TCH-SEB-01-002', ['visit_num' => '2']);
+        $this->assertSame('2', $value('brut', 'uuid:2', 'visit_num'));
+        $this->assertSame('2', $value('net', 'uuid:2', 'visit_num'));
+        $this->assertSame(3, DB::table('odk_brut_menages')->count());
+        $this->assertSame(3, DB::table('odk_net_menages')->count());
+
+        // Nouvelle soumission : ajoutée aussitôt.
+        $this->process('uuid:4', 'TCH-SEB-01-004');
+        $this->assertSame(4, DB::table('odk_brut_menages')->count());
+        $this->assertSame('TCH-SEB-01-004', $value('net', 'uuid:4', 'household'));
+
+        // Correction validée : base nettoyée à jour, base brute inchangée.
+        DataCorrection::create([
+            'submission_uuid' => 'uuid:2', 'household_id' => Household::where('submission_uuid', 'uuid:2')->value('id'),
+            'variable' => 'visit_num', 'instance_path' => null, 'source_value' => '2', 'old_value' => '2', 'new_value' => '3',
+            'reason' => 'superviseur', 'status' => DataCorrection::STATUS_VALIDATED, 'proposed_by' => $this->manager->id, 'proposed_at' => now(),
+            'decided_by' => $this->manager->id, 'decided_at' => now(),
+        ]);
+        app(CleanDataService::class)->rebuild([Household::where('submission_uuid', 'uuid:2')->value('id')]);
+        $this->assertSame('2', $value('brut', 'uuid:2', 'visit_num'));
+        $this->assertSame('3', $value('net', 'uuid:2', 'visit_num'));
+
+        // Exclusion validée par le circuit des queries : signalée aussitôt, la ligne reste.
+        $this->correct('uuid:3', 'DUP_HOUSEHOLD', [['variable' => DataCorrection::EXCLUSION, 'new_value' => '1', 'reason' => 'superviseur', 'comment' => 'Doublon de uuid:1, conservée']]);
+        $this->assertSame('1', (string) $value('net', 'uuid:3', '_exclue'));
+        $this->assertSame(4, DB::table('odk_net_menages')->count());
+    }
+
+    public function test_repeat_members_are_replaced_not_duplicated(): void
+    {
+        $this->artisan('gavi:odk-tables')->assertSuccessful();
+        $cg = DB::table('odk_brut_cg')->first();
+
+        (new SubmissionProcessor)->process(new NormalizedSubmission('uuid:1', [
+            'today' => now()->toDateString(), 'l1' => '1', 'l2' => '1', 'l3' => '5', 'village' => '66', 'fieldworker' => '46',
+            'household' => 'TCH-SEB-01-001', 'household_survey_status' => '0', 'visit_num' => '1',
+        ], ['cg' => [['key' => null, 'data' => ['firstname' => 'Aminata', 'variable_hors_dictionnaire' => 'x'], 'repeats' => [
+            'smc_cov_hh_cg_child_2023' => [['key' => null, 'data' => [], 'repeats' => []]],
+        ]]]], ['uuid' => 'uuid:1'], '2026-11-10T08:30:12.345Z', '3', null, 'agent01'), ['source_type' => 'demo']);
+
+        $this->assertSame(1, DB::table('odk_brut_cg')->count());
+        $this->assertSame(1, DB::table('odk_net_cg')->count());
+        $this->assertSame(1, DB::table('odk_brut_smc_cov_hh_cg_child_2023')->count());
+        $this->assertSame('Aminata', DB::table('odk_brut_cg')->value('firstname'));
+        $this->assertSame($cg->KEY, DB::table('odk_brut_cg')->value('KEY'));
+        // Les autres ménages ne sont pas touchés.
+        $this->assertSame(3, DB::table('odk_brut_menages')->count());
     }
 
     public function test_sql_copy_keeps_history_but_not_recomputable_odk_tables(): void

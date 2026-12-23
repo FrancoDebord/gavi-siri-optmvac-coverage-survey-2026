@@ -95,7 +95,7 @@ les tests. Préparation du serveur, secrets GitHub et retour arrière : voir
 | `php artisan gavi:load-dictionary [chemin] [--no-references]` | Charge le XLSForm (par défaut `cov26c4v3.xls`), initialise le mapping des variables et recharge le référentiel (zones, communes, arrondissements, villages, enquêteurs) |
 | `php artisan gavi:sync [source] [--full] [--no-checks]` | Synchronise une source, ou toutes les sources actives, puis relance le moteur de queries |
 | `php artisan gavi:run-quality-checks` | Exécute toutes les règles actives et met à jour les queries |
-| `php artisan gavi:odk-tables` | (Re)construit les tables au format ODK, une par niveau du formulaire (ménages, puis une par repeat), avec exactement les noms de variables d'ODK et liées par `KEY`/`PARENT_KEY` : `odk_brut_*` (telles que reçues, doublons compris) et `odk_net_*` (corrections validées appliquées, doublons signalés par `_exclue` = 1). Complète aussi l'historique `odk_brut_versions`. Ne modifie ni les tables de travail, ni les queries, ni le registre. Lancée chaque nuit à 01h30 |
+| `php artisan gavi:odk-tables` | (Re)construit les tables au format ODK, une par niveau du formulaire (ménages, puis une par repeat), avec exactement les noms de variables d'ODK et liées par `KEY`/`PARENT_KEY` : `odk_brut_*` (telles que reçues, doublons compris) et `odk_net_*` (corrections validées appliquées, doublons signalés par `_exclue` = 1). Complète aussi l'historique `odk_brut_versions`. Ne modifie ni les tables de travail, ni les queries, ni le registre. Les lignes d'un ménage sont aussi mises à jour en temps réel, dès qu'il est réécrit (soumission reçue, correction validée, exclusion) ; la reconstruction complète, lancée chaque nuit à 01h30, sert de filet de sécurité |
 
 ## Modules
 

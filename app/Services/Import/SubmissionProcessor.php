@@ -18,9 +18,11 @@ use App\Services\Cleaning\CorrectionApplier;
 use App\Services\Cleaning\SourceSnapshot;
 use App\Services\Dictionary\Dictionary;
 use App\Services\Dictionary\VariableMap as Map;
+use App\Services\Export\OdkTablesBuilder;
 use App\Support\HouseholdCode;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Throwable;
 
 /**
@@ -57,6 +59,8 @@ class SubmissionProcessor
 
     /** @var array<string, array{key: string, parent_key: string}> KEY / PARENT_KEY ODK des rosters de la soumission en cours */
     private array $keys = [];
+
+    private ?OdkTablesBuilder $odkTables = null;
 
     public function __construct(?Dictionary $dictionary = null)
     {
@@ -112,16 +116,35 @@ class SubmissionProcessor
             'source_type' => $origin['source_type'] ?? null,
         ];
 
-        DB::transaction(function () use ($submission, $attributes, $existing) {
+        $householdId = DB::transaction(function () use ($submission, $attributes, $existing) {
             $household = $existing ?? new Household(['submission_uuid' => $submission->uuid]);
             $household->fill($attributes)->save();
 
             Child::where('household_id', $household->id)->delete();
             Caregiver::where('household_id', $household->id)->delete();
             $this->storeMembers($household, $submission);
+
+            return $household->id;
         });
 
+        // Tables au format ODK : lignes du ménage remplacées dès que la réécriture est enregistrée (après la transaction
+        // englobante éventuelle, ex. validation d'une correction).
+        DB::afterCommit(fn () => $this->refreshOdkTables($householdId));
+
         return $existing ? self::UPDATED : self::NEW;
+    }
+
+    /**
+     * Une erreur ici ne doit ni bloquer la réception ni la validation : les données sont enregistrées, et la
+     * reconstruction complète de la nuit remettra les tables ODK à jour.
+     */
+    private function refreshOdkTables(int $householdId): void
+    {
+        try {
+            ($this->odkTables ??= new OdkTablesBuilder)->refresh([$householdId]);
+        } catch (Throwable $e) {
+            Log::warning("Tables ODK : mise à jour du ménage {$householdId} impossible ({$e->getMessage()}) ; reprise à la reconstruction de la nuit.");
+        }
     }
 
     private function householdAttributes(NormalizedSubmission $s): array

@@ -130,7 +130,8 @@ Si la base est neuve (non importée), une seule fois :
 Tables au format ODK (`odk_brut_*`, `odk_net_*`) : le déploiement crée l'historique `odk_brut_versions` (migration),
 mais ne construit pas les tables, ce qui prend plusieurs minutes. Après le premier déploiement qui les apporte, une
 seule fois dans `current` : `php artisan gavi:odk-tables`. Elles sont ensuite reconstruites chaque nuit à 01h30 par
-`schedule:run`.
+`schedule:run`, et mises à jour en temps réel ménage par ménage entre-temps (sans effet tant que cette première
+construction n'a pas été faite).
 
 ## 2. GitHub
 
