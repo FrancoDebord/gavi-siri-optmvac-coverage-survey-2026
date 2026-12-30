@@ -5,6 +5,10 @@
         <meta http-equiv="refresh" content="10">
     @endif
 
+    @foreach ($missingLabels as $language => $count)
+        <div class="alert alert-warning py-2 small"><i class="bi bi-exclamation-triangle me-1"></i>{{ $count }} choix sans libellé en {{ lcfirst(\App\Models\DataExport::LANGUAGES[$language]) }} : leur colonne de libellé sera vide dans les exports. Rechargez le XLSForm depuis <a href="{{ route('dictionary.index') }}">le dictionnaire</a>.</div>
+    @endforeach
+
     <div class="row g-3 mb-3">
         @foreach ([
             \App\Models\DataExport::TYPE_RAW => ['database', 'Chaque soumission telle que reçue d\'ODK, y compris les soumissions exclues. Format de l\'export CSV d\'ODK Central, avec les libellés à côté des codes : une table par niveau (ménages, puis chaque repeat), toutes les variables du dictionnaire.'],

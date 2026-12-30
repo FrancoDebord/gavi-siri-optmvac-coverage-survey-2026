@@ -11,8 +11,10 @@ use App\Models\SubCluster;
 use App\Models\SyncLog;
 use App\Models\Team;
 use App\Models\Village;
+use App\Services\Dictionary\Dictionary;
 use App\Services\Import\SamplingFrameImporter;
 use App\Services\Import\TeamVillageImporter;
+use App\Support\AppVersion;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
 use Throwable;
@@ -37,13 +39,14 @@ class DiagnosticCommand extends Command
         $unmatched = ClusterFrame::get(['village_ids'])->filter(fn ($f) => empty($f->village_ids))->count();
 
         $rows = [
-            ['Application', 'Version', \App\Support\AppVersion::number()],
-            ['Application', 'Commit (REVISION)', \App\Support\AppVersion::revision() ?? '—'],
+            ['Application', 'Version', AppVersion::number()],
+            ['Application', 'Commit (REVISION)', AppVersion::revision() ?? '—'],
             ['Application', 'Dernière migration', (string) DB::table('migrations')->orderByDesc('id')->value('migration')],
             ['Réglages', 'Dossier', $settings],
             ['Réglages', 'village.csv / binomes.csv', $file('village.csv').' / '.$file('binomes.csv')],
             ['Réglages', 'Codes villages ('.config('gavi.household_code.village_codes_file').')', $file((string) config('gavi.household_code.village_codes_file'))],
             ['Réglages', 'Fichiers de contours (points_gps)', is_dir($gpsDir) ? "{$gpsFiles} fichier(s)" : 'DOSSIER ABSENT'],
+            ['Dictionnaire', 'Version active / choix sans français / sans anglais', (Dictionary::current()->formVersion?->version ?? '—').' / '.Dictionary::current()->missingLabels('fr').' / '.Dictionary::current()->missingLabels('en')],
             ['Référentiel', 'Villages / avec code à 3 lettres', Village::count().' / '.Village::whereNotNull('short_code')->count()],
             ['Référentiel', 'Binômes / agents rattachés', Team::count().' / '.Collector::whereNotNull('team_id')->count()],
             ['Base de sondage', 'Grappes / non rattachées à un village', "{$frames} / {$unmatched}".(is_file(SamplingFrameImporter::path()) ? '' : ' (fichier CSV absent)')],

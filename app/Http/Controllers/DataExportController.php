@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Jobs\BuildDataExportJob;
 use App\Models\AuditLog;
 use App\Models\DataExport;
+use App\Services\Dictionary\Dictionary;
 use App\Services\Export\RosterExporter;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -24,6 +25,7 @@ class DataExportController extends Controller
     {
         return view('exports.index', [
             'exports' => DataExport::with('requester:id,name')->latest('id')->paginate(10)->fragment('exports-generes'),
+            'missingLabels' => array_filter(array_map(fn ($language) => Dictionary::current()->missingLabels($language), array_combine(array_keys(DataExport::LANGUAGES), array_keys(DataExport::LANGUAGES)))),
         ]);
     }
 

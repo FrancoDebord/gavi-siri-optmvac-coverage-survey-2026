@@ -65,6 +65,29 @@ class FormChoicesTest extends TestCase
         $this->assertSame($rows, CountryChoices::filter($rows, null));
     }
 
+    public function test_missing_english_labels_are_reported_then_restored_from_an_available_xlsform(): void
+    {
+        $this->artisan('gavi:load-dictionary')->assertSuccessful();
+        $this->withoutVite()->seed(RolesAndPermissionsSeeder::class);
+        $admin = User::factory()->create();
+        $admin->assignRole(User::ROLE_ADMIN);
+        $this->actingAs($admin)->get(route('exports.index'))->assertOk()->assertDontSee('sans libellé en');
+
+        // État laissé par la migration quand le XLSForm était introuvable : anglais vide, ou copié du français.
+        FormVersion::query()->update(['file_path' => '/release-supprimee/cov.xls']);
+        DB::table('form_choices')->where('list_name', 'survey_status')->update(['label_en' => null]);
+        DB::table('form_choices')->where('list_name', 'yn')->update(['label_en' => DB::raw('label_fr')]);
+        DB::table('form_choices')->where('list_name', 'sex')->where('name', '1')->update(['label_fr' => 'Autre sens', 'label_en' => null]);
+        Dictionary::flush();
+        $this->assertNull(Dictionary::current()->choiceText('household_survey_status', '0', 'en'), 'jamais de français dans une colonne anglaise');
+        $this->get(route('exports.index'))->assertSee('7 choix sans libellé en anglais');
+
+        (require database_path('migrations/2026_12_30_180000_fill_missing_form_choice_translations.php'))->up();
+        $this->assertSame('Agreed to participate', Dictionary::current()->choiceText('household_survey_status', '0', 'en'));
+        $this->assertSame('Yes', FormChoice::where('list_name', 'yn')->where('name', '1')->value('label_en'));
+        $this->assertNull(FormChoice::where('list_name', 'sex')->where('name', '1')->value('label_en'), 'même code, autre libellé : pas repris');
+    }
+
     public function test_csv_lists_can_carry_their_translations(): void
     {
         $settings = storage_path('framework/testing/settings-'.uniqid());

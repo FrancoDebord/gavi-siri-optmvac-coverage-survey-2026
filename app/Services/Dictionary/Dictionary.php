@@ -132,10 +132,16 @@ class Dictionary
         return $this->choices[$listName][$value] ?? null;
     }
 
-    /** Libellé d'un choix en français (« fr ») ou en anglais (« en ») ; libellé par défaut si la traduction manque. */
+    /** Libellé d'un choix en français (« fr ») ou en anglais (« en ») ; null si la traduction manque. */
     public function choiceLabelIn(string $listName, string $value, string $language): ?string
     {
-        return $this->choiceLabels[$listName][$value][$language] ?? $this->choiceLabel($listName, $value);
+        return $this->choiceLabels[$listName][$value][$language] ?? null;
+    }
+
+    /** Nombre de choix sans libellé en français (« fr ») ou en anglais (« en »). */
+    public function missingLabels(string $language): int
+    {
+        return collect($this->choiceLabels)->sum(fn (array $choices) => count(array_filter($choices, fn (array $labels) => ($labels[$language] ?? '') === '')));
     }
 
     /**
