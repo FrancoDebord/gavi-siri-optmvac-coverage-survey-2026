@@ -2,10 +2,14 @@
 
 namespace Tests\Feature;
 
+use App\Models\Arrondissement;
 use App\Models\FormChoice;
 use App\Models\FormVersion;
 use App\Models\User;
+use App\Models\Village;
+use App\Services\Dictionary\CountryChoices;
 use App\Services\Dictionary\Dictionary;
+use App\Services\Import\ReferenceDataLoader;
 use Database\Seeders\RolesAndPermissionsSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -34,6 +38,32 @@ class FormChoicesTest extends TestCase
         $this->actingAs($admin)->get(route('dictionary.index'))->assertOk()->assertSee('Anglais')->assertSee('Agreed to participate');
     }
 
+    public function test_only_benin_choices_are_kept(): void
+    {
+        $this->artisan('gavi:load-dictionary')->assertSuccessful();
+        $names = fn (string $list) => FormChoice::where('list_name', $list)->orderBy('id')->pluck('label_fr')->all();
+        $this->assertSame(['Tchaourou', 'Dassa-Glazoué'], $names('l1.csv'));
+        $this->assertSame(['Tchaourou', 'Dassa', 'Glazoue'], $names('l2.csv'));
+        $this->assertSame(['bj'], FormChoice::where('list_name', 'countries.csv')->pluck('name')->all());
+        $this->assertSame(['rr-bj', 'opv - bj', 'other-bj'], FormChoice::where('list_name', 'campaigns.csv')->orderBy('id')->pluck('name')->all());
+        $this->assertSame([], $names('prefecture'));
+        // Mêmes arrondissements et villages que le référentiel géographique (Bénin).
+        app(ReferenceDataLoader::class)->load();
+        foreach (['l3.csv' => Arrondissement::class, 'village.csv' => Village::class] as $list => $model) {
+            $this->assertEqualsCanonicalizing($model::pluck('code')->map(strval(...))->all(), FormChoice::where('list_name', $list)->pluck('name')->all(), $list);
+        }
+        // Les listes sans pays restent entières.
+        $this->assertCount(6, $names('survey_status'));
+    }
+
+    public function test_country_filter_never_empties_a_list_used_by_a_question(): void
+    {
+        $rows = [['list_name' => 'zone', 'name' => '1', 'extra' => ['country' => 7]], ['list_name' => 'yn', 'name' => '1', 'extra' => null]];
+        $this->assertSame($rows, CountryChoices::filter($rows, 'bj', ['zone', 'yn']));
+        $this->assertSame([$rows[1]], CountryChoices::filter($rows, 'bj', ['yn']));
+        $this->assertSame($rows, CountryChoices::filter($rows, null));
+    }
+
     public function test_label_columns(): void
     {
         $this->assertSame(['label_fr' => 'Oui', 'label_en' => 'Yes'], FormChoice::labelColumns('Oui', ['english (en)' => 'Yes', 'french (fr)' => 'Oui']));
@@ -50,9 +80,12 @@ class FormChoicesTest extends TestCase
         $migration = require database_path('migrations/2026_12_30_090000_recreate_form_choices_with_label_fr_label_en.php');
 
         // Liste perdue en base : relue du XLSForm.
+        $country = require database_path('migrations/2026_12_30_140000_keep_only_country_form_choices.php');
         $migration->down();
         DB::table('form_choices')->where('list_name', 'survey_status')->delete();
         $migration->up();
+        $this->assertGreaterThan(count($expected), FormChoice::count(), 'choix de Guinée relus du XLSForm');
+        $country->up();
         $this->assertEquals($expected, $snapshot());
 
         // XLSForm introuvable : lignes en place converties ; langue inconnue, traduction laissée vide.

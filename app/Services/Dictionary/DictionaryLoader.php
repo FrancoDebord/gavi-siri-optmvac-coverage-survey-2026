@@ -10,7 +10,8 @@ use Illuminate\Support\Facades\DB;
 /**
  * Enregistre un dictionnaire parsé en base (versionné par form_id + version)
  * et l'active. Les listes « select_one_from_file » sont complétées à partir
- * des CSV présents dans le dossier de paramètres (l1.csv, village.csv…).
+ * des CSV présents dans le dossier de paramètres (l1.csv, village.csv…). Seuls les
+ * choix du pays de l'enquête sont gardés (CountryChoices).
  */
 class DictionaryLoader
 {
@@ -61,7 +62,11 @@ class DictionaryLoader
                 ], $chunk));
             }
 
-            $choices = array_merge($parsed['choices'], $this->choicesFromFiles($parsed['variables']));
+            $choices = CountryChoices::filter(
+                array_merge($parsed['choices'], $this->choicesFromFiles($parsed['variables'])),
+                config('gavi.country'),
+                array_values(array_unique(array_filter(array_column($parsed['variables'], 'list_name')))),
+            );
             foreach (array_chunk($choices, 500) as $chunk) {
                 FormChoice::insert(array_map(fn ($c) => [
                     'form_version_id' => $formVersion->id,

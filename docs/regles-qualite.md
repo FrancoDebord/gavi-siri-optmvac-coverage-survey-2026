@@ -271,7 +271,7 @@ Menu **Exports des bases**. La génération se fait en arrière-plan. Chaque fic
 | Paquet d'archivage | Bases brute et nettoyée, registre, `queries.csv`, `historique_queries.csv`, `observations_supervision.csv`, `dictionnaire.csv`. |
 | Copie SQL | Structure et données de toutes les tables (hors cache, sessions, file d'attente), dans un ZIP chiffré AES-256. Le mot de passe de chiffrement est saisi par l'administrateur, qui signe aussi avec son propre mot de passe. La plateforme ne conserve pas le mot de passe de chiffrement. |
 
-**Modalités des questions à choix** : à la demande de l'export, l'administrateur choisit les codes d'ODK (par défaut), les libellés en français ou les libellés en anglais. Les libellés viennent de la table `form_choices` (colonnes `label_fr` et `label_en`). Un code absent du dictionnaire est laissé tel quel ; les réponses d'un choix multiple sont séparées par « ; ». Le registre des corrections et les queries gardent les codes.
+**Modalités des questions à choix** : à la demande de l'export, l'administrateur choisit les codes d'ODK (par défaut), les libellés en français ou les libellés en anglais. Les libellés viennent de la table `form_choices` (colonnes `label_fr` et `label_en`), limitée aux choix du Bénin (`GAVI_COUNTRY`). Un code absent du dictionnaire est laissé tel quel ; les réponses d'un choix multiple sont séparées par « ; ». Le registre des corrections et les queries gardent les codes.
 
 Les CSV sont en UTF-8 avec BOM, avec la virgule comme séparateur. Les deux bases ont les mêmes colonnes : toutes les variables du formulaire, dans l'ordre du formulaire.
 
