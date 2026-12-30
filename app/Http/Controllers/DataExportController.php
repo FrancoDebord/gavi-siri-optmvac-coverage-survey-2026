@@ -23,7 +23,7 @@ class DataExportController extends Controller
     public function index(): View
     {
         return view('exports.index', [
-            'exports' => DataExport::with('requester:id,name')->latest('id')->paginate(20),
+            'exports' => DataExport::with('requester:id,name')->latest('id')->paginate(10)->fragment('exports-generes'),
         ]);
     }
 

@@ -100,8 +100,8 @@
         <div class="card-footer bg-transparent text-end"><button class="btn btn-sm btn-danger"><i class="bi bi-lock me-1"></i>Générer la copie chiffrée</button></div>
     </form>
 
-    <div class="card">
-        <div class="card-header">Exports générés</div>
+    <div class="card" id="exports-generes">
+        <div class="card-header">Exports générés <span class="text-muted small">({{ $exports->total() }})</span></div>
         <div class="table-responsive">
             <table class="table table-sm align-middle mb-0 small">
                 <thead class="table-light"><tr><th>Réf.</th><th>Type</th><th>Demandé</th><th>Statut</th><th>Fichier</th><th>SHA-256 du ZIP</th><th>Expire</th><th></th></tr></thead>

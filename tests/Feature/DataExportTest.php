@@ -408,6 +408,18 @@ class DataExportTest extends TestCase
         $this->post(route('exports.store'), ['type' => DataExport::TYPE_RAW, 'choices' => 'es'])->assertSessionHasErrors('choices');
     }
 
+    public function test_exports_table_is_paginated(): void
+    {
+        foreach (range(1, 12) as $i) {
+            DataExport::create(['type' => DataExport::TYPE_RAW, 'status' => DataExport::STATUS_EXPIRED, 'requested_by' => $this->admin->id]);
+        }
+        $ref = fn (int $id) => 'EXP-'.str_pad((string) $id, 6, '0', STR_PAD_LEFT);
+        [$first, $last] = [DataExport::min('id'), DataExport::max('id')];
+        $this->actingAs($this->admin)->get(route('exports.index'))->assertOk()->assertSee('(12)')
+            ->assertSee($ref($last))->assertDontSee($ref($first))->assertSee('page=2#exports-generes', false);
+        $this->get(route('exports.index', ['page' => 2]))->assertOk()->assertSee($ref($first))->assertDontSee($ref($last));
+    }
+
     public function test_registry_excel_export(): void
     {
         $this->correct('uuid:1', 'GPS_MISSING', [['variable' => 'current_location', 'new_value' => '9.31 2.49 0 5', 'reason' => 'revisite']]);
