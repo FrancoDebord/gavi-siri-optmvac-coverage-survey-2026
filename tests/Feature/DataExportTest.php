@@ -392,7 +392,8 @@ class DataExportTest extends TestCase
             $this->assertSame($status, $row['household_survey_status']);
             $this->assertSame('TCH-SEB-01-009', $row['household']);
             $row = collect($this->csv($zip, (new DatasetExporter)->on(now())->fileName('smc_cov_hh_cg_child_2023', 'brute')))->firstWhere('PARENT_KEY', 'uuid:9/section2/cg[1]');
-            $this->assertSame($format === 'codes' ? 'rr-bj opv-bj inconnu' : 'Rougeole/Rubéole ; Oral Polio ; inconnu', $row['campaign_vaccs']);
+            $this->assertSame($format === 'codes' ? 'rr-bj opv-bj inconnu'
+                : $dictionary->choiceLabelIn('campaigns.csv', 'rr-bj', $format).' ; '.$dictionary->choiceLabelIn('campaigns.csv', 'opv - bj', $format).' ; inconnu', $row['campaign_vaccs']);
 
             // Rosters : le code reste à côté de sa colonne de libellés.
             $this->post(route('exports.store'), ['type' => DataExport::TYPE_ROSTER, 'roster' => RosterExporter::ALL, 'base' => 'brute', 'choices' => $format])->assertSessionHasNoErrors();

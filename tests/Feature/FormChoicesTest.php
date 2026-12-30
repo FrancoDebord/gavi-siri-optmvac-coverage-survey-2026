@@ -13,6 +13,7 @@ use App\Services\Import\ReferenceDataLoader;
 use Database\Seeders\RolesAndPermissionsSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Schema;
 use Tests\TestCase;
 
@@ -62,6 +63,22 @@ class FormChoicesTest extends TestCase
         $this->assertSame($rows, CountryChoices::filter($rows, 'bj', ['zone', 'yn']));
         $this->assertSame([$rows[1]], CountryChoices::filter($rows, 'bj', ['yn']));
         $this->assertSame($rows, CountryChoices::filter($rows, null));
+    }
+
+    public function test_csv_lists_can_carry_their_translations(): void
+    {
+        $settings = storage_path('framework/testing/settings-'.uniqid());
+        try {
+            File::copyDirectory(config('gavi.settings_path'), $settings);
+            File::put("{$settings}/campaigns.csv", "name,label,country,label_fr,label_en\nrr-bj,RR,bj,Rougeole/Rubéole,Measles/Rubella\nother-bj,Other,bj,,\n");
+            config(['gavi.settings_path' => $settings]);
+            $this->artisan('gavi:load-dictionary')->assertSuccessful();
+        } finally {
+            File::deleteDirectory($settings);
+        }
+        $rows = FormChoice::where('list_name', 'campaigns.csv')->orderBy('id')->get();
+        $this->assertSame([['Rougeole/Rubéole', 'Measles/Rubella'], ['Other', 'Other']], $rows->map(fn ($c) => [$c->label_fr, $c->label_en])->all());
+        $this->assertSame(['country' => 'bj'], $rows[0]->extra);
     }
 
     public function test_label_columns(): void
