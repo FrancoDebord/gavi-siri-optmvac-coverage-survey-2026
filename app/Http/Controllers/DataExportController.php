@@ -36,15 +36,17 @@ class DataExportController extends Controller
             'account_password' => ['required_if:type,'.DataExport::TYPE_SQL, 'nullable', 'string'],
             'group_paths' => ['nullable', 'boolean'],
             'roster' => ['required_if:type,'.DataExport::TYPE_ROSTER, 'nullable', Rule::in([...array_keys(RosterExporter::rosters()), RosterExporter::ALL])],
+            'choices' => ['nullable', Rule::in(array_keys(DataExport::CHOICE_FORMATS))],
             'base' => ['nullable', Rule::in(array_keys(RosterExporter::BASES))],
         ], [], ['zip_password' => 'mot de passe de chiffrement', 'account_password' => 'mot de passe du compte']);
 
         if ($data['type'] === DataExport::TYPE_SQL && ! Hash::check((string) $data['account_password'], $request->user()->password)) {
             return back()->withErrors(['account_password' => 'Mot de passe du compte incorrect.']);
         }
+        $choices = $data['choices'] ?? 'codes';
         $options = match (true) {
-            $data['type'] === DataExport::TYPE_ROSTER => ['roster' => $data['roster'], 'base' => $data['base'] ?? 'nettoyee'],
-            DataExport::hasBase($data['type']) => ['group_paths' => $request->boolean('group_paths')],
+            $data['type'] === DataExport::TYPE_ROSTER => ['roster' => $data['roster'], 'base' => $data['base'] ?? 'nettoyee', 'choices' => $choices],
+            DataExport::hasBase($data['type']) => ['group_paths' => $request->boolean('group_paths'), 'choices' => $choices],
             default => null,
         };
         // Un seul export en cours par type (par roster et par base pour les exports par roster).

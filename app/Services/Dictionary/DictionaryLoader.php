@@ -67,8 +67,7 @@ class DictionaryLoader
                     'form_version_id' => $formVersion->id,
                     'list_name' => $c['list_name'],
                     'name' => $c['name'],
-                    'label' => $c['label'],
-                    'labels' => ! empty($c['labels']) ? json_encode($c['labels'], JSON_UNESCAPED_UNICODE) : null,
+                    ...FormChoice::labelColumns($c['label'], $c['labels'] ?? null),
                     'extra' => isset($c['extra']) ? json_encode($c['extra'], JSON_UNESCAPED_UNICODE) : null,
                 ], $chunk));
             }
@@ -83,7 +82,8 @@ class DictionaryLoader
     }
 
     /**
-     * Charge les choix des « select_*_from_file » depuis les CSV du dossier de paramètres.
+     * Charge les choix des « select_*_from_file » depuis les CSV du dossier de paramètres. Un CSV peut donner ses
+     * traductions dans des colonnes « label::French (fr) » / « label::English (en) » ou « label_fr » / « label_en ».
      *
      * @return list<array<string, mixed>>
      */
@@ -104,10 +104,18 @@ class DictionaryLoader
                 if (! isset($row['name']) || $row['name'] === '') {
                     continue;
                 }
+                $labels = [];
+                foreach ($row as $key => $value) {
+                    if (preg_match('/^label(?:\s*::\s*|_)(.+)$/i', (string) $key, $m)) {
+                        $labels[$m[1]] = $value;
+                        unset($row[$key]);
+                    }
+                }
                 $choices[] = [
                     'list_name' => $file,
                     'name' => (string) $row['name'],
                     'label' => $row['label'] ?? null,
+                    'labels' => $labels ?: null,
                     'extra' => array_diff_key($row, ['name' => 1, 'label' => 1]) ?: null,
                 ];
             }

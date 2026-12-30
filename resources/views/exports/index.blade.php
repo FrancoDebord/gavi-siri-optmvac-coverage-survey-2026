@@ -22,6 +22,10 @@
                             <input class="form-check-input" type="checkbox" name="group_paths" value="1" id="group_paths_{{ $type }}">
                             <label class="form-check-label" for="group_paths_{{ $type }}">Garder les noms de groupes dans les colonnes <span class="text-muted">(ex. section2-cg-cg_consent-firstname au lieu de firstname)</span></label>
                         </div>
+                        <label class="form-label small mt-2 mb-0" for="choices_{{ $type }}">Modalités des questions à choix</label>
+                        <select name="choices" id="choices_{{ $type }}" class="form-select form-select-sm">
+                            @foreach (\App\Models\DataExport::CHOICE_FORMATS as $format => $label)<option value="{{ $format }}">{{ $label }}</option>@endforeach
+                        </select>
                     </div>
                     <div class="card-footer bg-transparent"><button class="btn btn-sm btn-primary w-100"><i class="bi bi-gear-wide-connected me-1"></i>Générer</button></div>
                 </form>
@@ -46,6 +50,16 @@
                     </div>
                 @endforeach
                 <div class="form-text">Données corrigées : corrections validées appliquées, doublons exclus. Données brutes : soumissions telles que reçues d'ODK, sans correction.</div>
+            </div>
+            <div class="mb-3">
+                <div class="small fw-semibold">Modalités des questions à choix</div>
+                @foreach (\App\Models\DataExport::CHOICE_FORMATS as $format => $label)
+                    <div class="form-check form-check-inline small">
+                        <input class="form-check-input" type="radio" name="choices" value="{{ $format }}" id="roster_choices_{{ $format }}" @checked($format === 'codes')>
+                        <label class="form-check-label" for="roster_choices_{{ $format }}">{{ $label }}</label>
+                    </div>
+                @endforeach
+                <div class="form-text">Codes ODK : comme la base Access, avec les colonnes ZS, Comm, Arron, Vill, SurveyStatus, CGRelHH et CGRelCH en anglais. Libellés : toutes les colonnes de choix dans la langue choisie.</div>
             </div>
             <div class="list-group">
                 @foreach (\App\Services\Export\RosterExporter::rosters() as $roster => $info)
@@ -95,7 +109,7 @@
                 @forelse ($exports as $export)
                     <tr>
                         <td class="text-muted">EXP-{{ str_pad((string) $export->id, 6, '0', STR_PAD_LEFT) }}</td>
-                        <td>{{ $export->typeLabel() }}@if (\App\Models\DataExport::hasBase($export->type))<div class="text-muted">{{ $export->groupPaths() ? 'Avec noms de groupes' : 'Sans noms de groupes' }}</div>@endif @if ($export->type === \App\Models\DataExport::TYPE_ROSTER)<div class="text-muted">{{ \App\Services\Export\RosterExporter::BASES[$export->rosterBase()] }}</div>@endif</td>
+                        <td>{{ $export->typeLabel() }}@if (\App\Models\DataExport::hasBase($export->type))<div class="text-muted">{{ $export->groupPaths() ? 'Avec noms de groupes' : 'Sans noms de groupes' }}</div>@endif @if ($export->type === \App\Models\DataExport::TYPE_ROSTER)<div class="text-muted">{{ \App\Services\Export\RosterExporter::BASES[$export->rosterBase()] }}</div>@endif @if ($export->type !== \App\Models\DataExport::TYPE_SQL)<div class="text-muted">{{ \App\Models\DataExport::CHOICE_FORMATS[$export->choiceFormat()] }}</div>@endif</td>
                         <td class="text-nowrap">{{ $export->requester?->name ?? '—' }}<div class="text-muted">{{ $export->created_at->format('d/m/Y H:i') }}</div></td>
                         <td>
                             <span class="badge text-bg-{{ $export->statusColor() }}">{{ $export->statusLabel() }}</span>

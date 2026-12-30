@@ -36,9 +36,13 @@ class ExportPackager
             DataExport::TYPE_SQL => "copie-base-{$stamp}",
             DataExport::TYPE_ROSTER => "roster-{$export->roster()}-{$export->rosterBase()}-{$stamp}",
         };
+        if ($language = $export->choiceLanguage()) {
+            $name .= "-libelles-{$language}";
+        }
 
         try {
-            $exporter = (new DatasetExporter)->on($now)->withGroupPaths($export->groupPaths());
+            $exporter = (new DatasetExporter)->on($now)->withGroupPaths($export->groupPaths())->withChoiceLabels($language);
+            $rosters = (new RosterExporter)->on($now)->withChoiceLabels($language);
             $files = match ($export->type) {
                 DataExport::TYPE_RAW => self::prefix('', $exporter->writeBase($work, 'brute')),
                 DataExport::TYPE_CLEAN => self::prefix('', $exporter->writeBase($work, 'nettoyee')) + $exporter->writeRegistry($work),
@@ -47,8 +51,8 @@ class ExportPackager
                     + $exporter->writeRegistry($work) + $exporter->writeQueries($work) + $exporter->writeDictionary($work),
                 DataExport::TYPE_SQL => $this->sql($work),
                 DataExport::TYPE_ROSTER => $export->roster() === RosterExporter::ALL
-                    ? (new RosterExporter)->on($now)->writeAll($work, $export->rosterBase())
-                    : (new RosterExporter)->on($now)->write($work, $export->roster(), $export->rosterBase()),
+                    ? $rosters->writeAll($work, $export->rosterBase())
+                    : $rosters->write($work, $export->roster(), $export->rosterBase()),
             };
 
             $manifest = $this->manifest($export, $work, $files);
@@ -109,6 +113,7 @@ class ExportPackager
             'revision_application' => $revision,
             'version_formulaire' => Dictionary::current()->formVersion?->version,
             'noms_de_groupes_dans_les_colonnes' => DataExport::hasBase($export->type) ? $export->groupPaths() : null,
+            'modalites' => $export->type === DataExport::TYPE_SQL ? null : DataExport::CHOICE_FORMATS[$export->choiceFormat()],
             'corrections_validees' => DataCorrection::where('status', DataCorrection::STATUS_VALIDATED)->count(),
             'chiffrement' => $export->type === DataExport::TYPE_SQL ? 'ZIP AES-256 (mot de passe communiqué séparément, non conservé par la plateforme)' : null,
             'fichiers' => collect($files)->map(fn ($info, $file) => [
@@ -148,8 +153,11 @@ class ExportPackager
             $export->groupPaths()
                 ? '- nom de colonne = chemin des groupes séparés par « - » (ex. section2-cg-cg_consent-firstname, meta-instanceID) ;'
                 : '- nom de colonne = nom de la variable, sans les groupes (option « Remove group names » de Central : firstname, instanceID) ;',
-            '- géopoint en quatre colonnes (-Latitude, -Longitude, -Altitude, -Accuracy) ; choix multiples dans une colonne,',
-            '  séparés par un espace ;',
+            '- géopoint en quatre colonnes (-Latitude, -Longitude, -Altitude, -Accuracy) ;',
+            ...($export->choiceLanguage() === null
+                ? ['- modalités des questions à choix : codes d\'ODK ; choix multiples dans une colonne, séparés par un espace ;']
+                : ['- modalités des questions à choix : '.lcfirst(DataExport::CHOICE_FORMATS[$export->choiceFormat()]).', à la place des codes d\'ODK ; choix multiples dans',
+                    '  une colonne, séparés par « ; » ; un code absent du dictionnaire est laissé tel quel ;']),
             '- colonnes système de Central : SubmissionDate, '.($export->groupPaths() ? 'meta-instanceID, meta-instanceName' : 'instanceID, instanceName').', KEY, SubmitterID,',
             '  SubmitterName, AttachmentsPresent, AttachmentsExpected, Status, ReviewState, DeviceID, Edits, FormVersion ;',
             '- CSV UTF-8 sans BOM, séparateur virgule, guillemets doubles si nécessaire.',
@@ -193,8 +201,12 @@ class ExportPackager
                 : '- Colonnes et ordre : ceux de la requête '.$export->roster().' de la base Access de traitement.',
             '- Identifiants : HHID = KEY ODK Central de la soumission (uuid:…), CGID = KEY du caregiver, CHID = KEY de l\'enfant ;',
             '  les rosters se relient par HHID, et les enfants à leur caregiver par CGID.',
-            '- Colonnes de libellés (ZS, Comm, Arron, Vill, SurveyStatus, CGRelHH, CGRelCH) : libellé anglais du choix, comme dans',
-            '  la base Access ; les autres variables de choix sont exportées en codes. Choix multiples séparés par un espace.',
+            ...($export->choiceLanguage() === null
+                ? ['- Colonnes de libellés (ZS, Comm, Arron, Vill, SurveyStatus, CGRelHH, CGRelCH) : libellé anglais du choix, comme dans',
+                    '  la base Access ; les autres variables de choix sont exportées en codes. Choix multiples séparés par un espace.']
+                : ['- Modalités : '.lcfirst(DataExport::CHOICE_FORMATS[$export->choiceFormat()]).' dans toutes les colonnes de choix ; choix multiples séparés par « ; ».',
+                    '  Les variables qui ont leur colonne de libellés (l1/ZS, l2/Comm, l3/Arron, village/Vill, household_survey_status/SurveyStatus,',
+                    '  cg_rel_hh/CGRelHH, caregiver_relationship_to_child/CGRelCH) gardent leur code. Un code hors dictionnaire est laissé tel quel.']),
             '- Colonnes sans variable dans le formulaire (reserved_name_for_field_list_labels_*) : laissées vides.',
             '- CSV UTF-8 (avec BOM), séparateur virgule, guillemets doubles, une ligne d\'en-tête.',
             'Intégrité : manifest.json donne l\'empreinte SHA-256 et le nombre de lignes de chaque fichier.',

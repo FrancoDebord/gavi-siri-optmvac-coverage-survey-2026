@@ -5,6 +5,7 @@ namespace App\Services\Dictionary;
 use App\Models\FormChoice;
 use App\Models\FormVariable;
 use App\Models\FormVersion;
+use App\Support\MultipleChoice;
 
 /**
  * Vue en mémoire du dictionnaire actif : variables par nom, listes de choix,
@@ -17,10 +18,10 @@ class Dictionary
     /** @var array<string, array<string, mixed>> */
     private array $variables = [];
 
-    /** @var array<string, array<string, string|null>> list_name => [name => label] */
+    /** @var array<string, array<string, string|null>> list_name => [name => libellé dans la langue par défaut] */
     private array $choices = [];
 
-    /** @var array<string, array<string, array<string, string>>> list_name => [name => [langue => libellé]] */
+    /** @var array<string, array<string, array<string, string>>> list_name => [name => ['fr' => …, 'en' => …]] */
     private array $choiceLabels = [];
 
     /** @var array<string, array<string, mixed>> groupes/repeats par nom */
@@ -44,12 +45,18 @@ class Dictionary
             }
         }
 
-        foreach (FormChoice::where('form_version_id', $formVersion->id)->get(['list_name', 'name', 'label', 'labels']) as $choice) {
-            $this->choices[$choice->list_name][$choice->name] = $choice->label;
-            if ($choice->labels) {
-                $this->choiceLabels[$choice->list_name][$choice->name] = $choice->labels;
-            }
+        foreach (FormChoice::where('form_version_id', $formVersion->id)->get(['list_name', 'name', 'label_fr', 'label_en']) as $choice) {
+            $this->choices[$choice->list_name][$choice->name] = $this->defaultLabel($choice);
+            $this->choiceLabels[$choice->list_name][$choice->name] = ['fr' => $choice->label_fr, 'en' => $choice->label_en];
         }
+    }
+
+    /** Libellé affiché dans l'application : langue par défaut du formulaire (français, sauf formulaire en anglais). */
+    private function defaultLabel(FormChoice $choice): ?string
+    {
+        return str_starts_with(strtolower((string) $this->formVersion?->default_language), 'en')
+            ? $choice->label_en ?? $choice->label_fr
+            : $choice->label_fr ?? $choice->label_en;
     }
 
     public static function current(): self
@@ -113,8 +120,8 @@ class Dictionary
         }
 
         return $this->choiceRows[$listName] ??= FormChoice::where('form_version_id', $this->formVersion->id)->where('list_name', $listName)
-            ->orderBy('id')->get(['name', 'label', 'extra'])
-            ->map(fn ($c) => ['name' => (string) $c->name, 'label' => $c->label, 'extra' => (array) ($c->extra ?? [])])->all();
+            ->orderBy('id')->get(['name', 'label_fr', 'label_en', 'extra'])
+            ->map(fn ($c) => ['name' => (string) $c->name, 'label' => $this->defaultLabel($c), 'extra' => (array) ($c->extra ?? [])])->all();
     }
 
     /** @var array<string, list<array>> */
@@ -125,20 +132,31 @@ class Dictionary
         return $this->choices[$listName][$value] ?? null;
     }
 
-    /**
-     * Libellé d'un choix dans une langue du formulaire, désignée par son nom ou son code (« English », « en ») ;
-     * libellé de la langue par défaut si le choix n'a pas cette langue (listes des CSV « from_file » notamment).
-     */
+    /** Libellé d'un choix en français (« fr ») ou en anglais (« en ») ; libellé par défaut si la traduction manque. */
     public function choiceLabelIn(string $listName, string $value, string $language): ?string
     {
-        $language = strtolower($language);
-        foreach ($this->choiceLabels[$listName][$value] ?? [] as $name => $label) {
-            if (str_starts_with($name, $language) || str_contains($name, "({$language})")) {
-                return $label;
-            }
-        }
+        return $this->choiceLabels[$listName][$value][$language] ?? $this->choiceLabel($listName, $value);
+    }
 
-        return $this->choiceLabel($listName, $value);
+    /**
+     * Valeur d'une variable avec ses codes de choix remplacés par leurs libellés (« fr » ou « en »), séparés par
+     * « ; » pour un choix multiple. Variable sans liste de choix ou code hors liste : valeur inchangée.
+     */
+    public function labelled(string $variable, ?string $value, string $language): ?string
+    {
+        $definition = $this->variables[$variable] ?? null;
+        $list = $definition['list_name'] ?? null;
+        if ($value === null || $value === '' || $list === null || ! isset($this->choices[$list])) {
+            return $value;
+        }
+        $multiple = str_starts_with((string) $definition['base_type'], 'select_multiple') || $definition['base_type'] === 'rank';
+        $codes = $multiple ? MultipleChoice::split($value, $this->choices[$list]) : [$value];
+
+        return implode(' ; ', array_map(function (string $code) use ($list, $language) {
+            $label = trim(preg_replace('/\s+/u', ' ', strip_tags((string) $this->choiceLabelIn($list, $code, $language))));
+
+            return $label === '' ? $code : $label;
+        }, $codes));
     }
 
     /**

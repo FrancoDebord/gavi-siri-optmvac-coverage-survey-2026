@@ -32,6 +32,13 @@ class DataExport extends Model
         self::TYPE_ROSTER => 'Export par roster',
     ];
 
+    /** Modalités des questions à choix dans les fichiers exportés. */
+    public const CHOICE_FORMATS = [
+        'codes' => 'Codes ODK',
+        'fr' => 'Libellés en français',
+        'en' => 'Libellés en anglais',
+    ];
+
     public const STATUS_PENDING = 'en_attente';
 
     public const STATUS_RUNNING = 'en_cours';
@@ -78,6 +85,20 @@ class DataExport extends Model
     public function groupPaths(): bool
     {
         return (bool) ($this->options['group_paths'] ?? false);
+    }
+
+    /** Modalités exportées : « codes » (par défaut), « fr » ou « en ». */
+    public function choiceFormat(): string
+    {
+        $format = $this->options['choices'] ?? 'codes';
+
+        return isset(self::CHOICE_FORMATS[$format]) ? $format : 'codes';
+    }
+
+    /** Langue des libellés des modalités, null pour les codes. */
+    public function choiceLanguage(): ?string
+    {
+        return $this->choiceFormat() === 'codes' ? null : $this->choiceFormat();
     }
 
     /** Le type comprend-il une base brute ou nettoyée (donc l'option des noms de groupes) ? */

@@ -33,6 +33,8 @@ class DatasetExporter
     /** Noms de colonnes précédés du chemin des groupes (option d'ODK Central) ; par défaut, nom de la variable seul. */
     private bool $groupPaths = false;
 
+    private ?string $choiceLanguage = null;
+
     public function __construct(?Dictionary $dictionary = null)
     {
         $this->dictionary = $dictionary ?? Dictionary::current();
@@ -43,6 +45,14 @@ class DatasetExporter
     public function withGroupPaths(bool $groupPaths = true): self
     {
         $this->groupPaths = $groupPaths;
+
+        return $this;
+    }
+
+    /** Modalités des questions à choix : codes d'ODK (null) ou libellés en français (« fr ») ou en anglais (« en »). */
+    public function withChoiceLabels(?string $language): self
+    {
+        $this->choiceLanguage = $language;
 
         return $this;
     }
@@ -92,7 +102,7 @@ class DatasetExporter
             $system = $this->systemValues($s, $raw, $root, $row, $keys);
             $this->putOdk($handles[$table], array_map(fn ($column) => $column['system']
                 ? ($system[$column['header']] ?? null)
-                : self::odkValue($row['data'][$column['variable']] ?? null, $column['part']), $layout[$table]));
+                : $this->choiceValue($column['variable'], self::odkValue($row['data'][$column['variable']] ?? null, $column['part'])), $layout[$table]));
             $counts[$table]++;
         });
         foreach ($handles as $handle) {
@@ -405,6 +415,11 @@ class DatasetExporter
 
             return preg_match('/[",\r\n]/', $value) ? '"'.str_replace('"', '""', $value).'"' : $value;
         }, $row))."\n");
+    }
+
+    private function choiceValue(string $variable, ?string $value): ?string
+    {
+        return $this->choiceLanguage === null ? $value : $this->dictionary->labelled($variable, $value, $this->choiceLanguage);
     }
 
     /** Valeur d'une variable ; pour un géopoint « lat lon alt précision », la composante demandée. */

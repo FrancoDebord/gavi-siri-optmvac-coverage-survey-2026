@@ -97,8 +97,9 @@
                             <details>
                                 <summary><code>{{ $list }}</code> <span class="text-muted small">({{ $items->count() }})</span></summary>
                                 <table class="table table-sm small mt-1 mb-0">
-                                    @foreach ($items->take(60) as $choice)<tr><td style="width:30%"><code>{{ $choice->name }}</code></td><td>{{ $choice->label }}</td></tr>@endforeach
-                                    @if ($items->count() > 60)<tr><td colspan="2" class="text-muted">… {{ $items->count() - 60 }} autres</td></tr>@endif
+                                    <thead class="table-light"><tr><th>Code</th><th>Français</th><th>Anglais</th></tr></thead>
+                                    @foreach ($items->take(60) as $choice)<tr><td style="width:20%"><code>{{ $choice->name }}</code></td><td>{{ $choice->label_fr ?? '—' }}</td><td>{{ $choice->label_en ?? '—' }}</td></tr>@endforeach
+                                    @if ($items->count() > 60)<tr><td colspan="3" class="text-muted">… {{ $items->count() - 60 }} autres</td></tr>@endif
                                 </table>
                             </details>
                         </div>
