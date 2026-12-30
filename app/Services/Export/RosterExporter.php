@@ -10,11 +10,10 @@ use Carbon\CarbonInterface;
  * Export d'un roster seul, avec les colonnes des requêtes de la base Access de traitement
  * (Processed_Coverage_2026.accdb : qryHH, qryHHRoster, qryHHCG, qryHHCGCH, qryHHSES), dans le même ordre :
  * - identifiants : HHID (KEY ODK Central de la soumission), CGID (KEY du caregiver), CHID (KEY de l'enfant) ;
- * - colonnes de libellés (ZS, Comm, Arron, Vill, SurveyStatus, CGRelHH, CGRelCH) : libellé anglais du choix, comme dans
+ * - colonnes de libellés (ZS, Comm, Arron, Vill, SurveyStatus, CGRelHH, CGRelCH) : libellé du choix dans la langue de l'export, en anglais comme dans
  *   l'Access (libellé unique des CSV « from_file » pour la géographie ; « Dagla » pour la zone sanitaire Dassa-Glazoué) ;
  * - géopoint éclaté (current_location-Latitude…), colonnes système de Central (SubmissionDate, instanceID, instanceName) ;
- * - avec withChoiceLabels(), libellés français ou anglais dans toutes les colonnes de choix, sauf celles qui ont déjà
- *   leur colonne de libellés (l1, l2…), gardées en codes ;
+ * - toute autre question à choix : code ODK, suivi d'une colonne de libellés ajoutée (« child_sex », « child_sex_fr ») ;
  * - toute autre colonne : valeur de la variable du même nom (vide si le formulaire ne l'a pas).
  * Données brutes (telles que reçues d'ODK, soumissions exclues comprises) ou nettoyées (corrections validées
  * appliquées, soumissions exclues écartées). CSV UTF-8 avec BOM, séparateur virgule, une ligne d'en-tête.
@@ -57,7 +56,7 @@ class RosterExporter
 
     private CarbonInterface $date;
 
-    private ?string $choiceLanguage = null;
+    private string $choiceLanguage = self::LABEL_LANGUAGE;
 
     public function __construct(?Dictionary $dictionary = null)
     {
@@ -65,8 +64,8 @@ class RosterExporter
         $this->date = now();
     }
 
-    /** Modalités : codes (null ; colonnes de libellés en anglais, comme l'Access) ou libellés « fr » / « en ». */
-    public function withChoiceLabels(?string $language): self
+    /** Langue des libellés affichés à côté des codes : « fr » ou « en » (par défaut, comme l'Access). */
+    public function withChoiceLabels(string $language): self
     {
         $this->choiceLanguage = $language;
 
@@ -140,6 +139,18 @@ class RosterExporter
         };
     }
 
+    /** Colonnes écrites : celles de la requête Access, chaque code sans colonne de libellés étant suivi de la sienne. */
+    public function header(string $roster): array
+    {
+        return collect(self::columns($roster))->flatMap(fn (string $column) => $this->needsLabel($column) ? [$column, "{$column}_{$this->choiceLanguage}"] : [$column])->all();
+    }
+
+    /** Question à choix sans colonne de libellés dans la requête Access (l1 a ZS, village a Vill…). */
+    private function needsLabel(string $column): bool
+    {
+        return ! in_array($column, self::LABELS, true) && ! empty($this->dictionary->variable($column)['list_name']);
+    }
+
     /** Nom du fichier : nom de la requête Access, base et date de l'export (qryHHCG_nettoyee_AAAAMMJJ.csv). */
     public function fileName(string $roster, string $base): string
     {
@@ -165,7 +176,7 @@ class RosterExporter
     public function write(string $dir, string $roster, string $base): array
     {
         $info = self::rosters()[$roster];
-        $columns = self::columns($roster);
+        $columns = $this->header($roster);
         $file = $this->fileName($roster, $base);
         if (! is_dir($dir)) {
             mkdir($dir, 0775, true);
@@ -191,6 +202,11 @@ class RosterExporter
     private function value(string $column, string $table, array $row, array $keys, string $root, array $system): ?string
     {
         $data = $row['data'];
+        $suffix = "_{$this->choiceLanguage}";
+        $coded = str_ends_with($column, $suffix) ? substr($column, 0, -strlen($suffix)) : null;
+        if ($coded !== null && $this->needsLabel($coded)) {
+            return $this->dictionary->choiceText($coded, DatasetExporter::odkValue($data[$coded] ?? null, null), $this->choiceLanguage);
+        }
 
         return match (true) {
             $column === 'HHID' => $root,
@@ -200,12 +216,11 @@ class RosterExporter
             isset(self::LABELS[$column]) => $this->label(self::LABELS[$column], $data[self::LABELS[$column]] ?? null),
             isset(self::SYSTEM[$column]) => DatasetExporter::odkValue($system[self::SYSTEM[$column]] ?? null, null),
             (bool) preg_match('/^(.+)-(Latitude|Longitude|Altitude|Accuracy)$/', $column, $m) => DatasetExporter::odkValue($data[$m[1]] ?? null, self::GEO_PARTS[$m[2]]),
-            $this->choiceLanguage !== null && ! in_array($column, self::LABELS, true) => $this->dictionary->labelled($column, DatasetExporter::odkValue($data[$column] ?? null, null), $this->choiceLanguage),
             default => DatasetExporter::odkValue($data[$column] ?? null, null),
         };
     }
 
-    /** Libellé du choix d'une variable, en anglais par défaut (vide si la valeur est vide ou hors liste). */
+    /** Libellé du choix d'une variable, dans la langue de l'export (vide si la valeur est vide ou hors liste). */
     private function label(string $variable, mixed $value): ?string
     {
         $list = $this->dictionary->variable($variable)['list_name'] ?? null;
@@ -213,7 +228,7 @@ class RosterExporter
             return null;
         }
 
-        $language = $this->choiceLanguage ?? self::LABEL_LANGUAGE;
+        $language = $this->choiceLanguage;
 
         return ($language === self::LABEL_LANGUAGE ? self::ACCESS_LABELS[$variable][(string) $value] ?? null : null)
             ?? $this->dictionary->choiceLabelIn($list, (string) $value, $language);

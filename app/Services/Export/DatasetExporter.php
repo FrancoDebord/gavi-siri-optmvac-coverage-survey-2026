@@ -18,7 +18,7 @@ use Carbon\CarbonInterface;
  * Écrit les jeux de données en CSV :
  * - base brute : chaque soumission telle que reçue d'ODK (y compris les soumissions exclues) ;
  * - base nettoyée : source + corrections validées, soumissions exclues écartées ;
- * toutes deux au format exact de l'export CSV d'ODK Central (une table pour les ménages, une par repeat, liées par
+ * toutes deux au format de l'export CSV d'ODK Central, plus une colonne de libellés par question à choix (une table pour les ménages, une par repeat, liées par
  * KEY / PARENT_KEY ; toutes les variables du dictionnaire ; UTF-8 sans BOM) ;
  * - registre des corrections, queries et leur historique, observations de supervision, dictionnaire
  *   (UTF-8 avec BOM, séparateur virgule, une ligne d'en-tête).
@@ -49,7 +49,10 @@ class DatasetExporter
         return $this;
     }
 
-    /** Modalités des questions à choix : codes d'ODK (null) ou libellés en français (« fr ») ou en anglais (« en »). */
+    /**
+     * Ajoute à côté de chaque colonne de codes ODK une colonne de libellés, en français (« fr ») ou en anglais (« en ») :
+     * « child_sex » (code) puis « child_sex_fr » (libellé). Sans langue : colonnes d'ODK Central seules.
+     */
     public function withChoiceLabels(?string $language): self
     {
         $this->choiceLanguage = $language;
@@ -88,7 +91,7 @@ class DatasetExporter
     public function writeBase(string $dir, string $kind): array
     {
         $clean = $kind === 'nettoyee';
-        $layout = $this->odkLayout();
+        $layout = $this->exportLayout();
 
         $handles = [];
         $counts = [];
@@ -102,7 +105,9 @@ class DatasetExporter
             $system = $this->systemValues($s, $raw, $root, $row, $keys);
             $this->putOdk($handles[$table], array_map(fn ($column) => $column['system']
                 ? ($system[$column['header']] ?? null)
-                : $this->choiceValue($column['variable'], self::odkValue($row['data'][$column['variable']] ?? null, $column['part'])), $layout[$table]));
+                : (empty($column['choice'])
+                    ? self::odkValue($row['data'][$column['variable']] ?? null, $column['part'])
+                    : $this->choiceText($column['variable'], $row['data'][$column['variable']] ?? null)), $layout[$table]));
             $counts[$table]++;
         });
         foreach ($handles as $handle) {
@@ -308,13 +313,14 @@ class DatasetExporter
     /** @return array<string, array{rows: int, description: string}> */
     public function writeRegistry(string $dir): array
     {
-        $handle = $this->open("{$dir}/registre_corrections.csv", ['correction', 'submission_uuid', 'id_menage', 'query', 'variable', 'membre', 'odk_key', 'odk_parent_key', 'valeur_odk', 'valeur_avant', 'valeur_apres',
+        $handle = $this->open("{$dir}/registre_corrections.csv", ['correction', 'submission_uuid', 'id_menage', 'query', 'variable', 'membre', 'odk_key', 'odk_parent_key', 'valeur_odk', 'libelle_odk', 'valeur_avant', 'libelle_avant', 'valeur_apres', 'libelle_apres',
             'motif', 'reference_source', 'commentaire', 'statut', 'propose_par', 'propose_le', 'decide_par', 'decide_le', 'signature', 'commentaire_decision', 'remplacee_par', 'appliquee_le']);
         $n = 0;
         DataCorrection::with(['household:id,household_code', 'proposer:id,name', 'decider:id,name'])->orderBy('id')->chunk(500, function ($rows) use ($handle, &$n) {
             foreach ($rows as $c) {
                 $this->put($handle, ['C-'.str_pad((string) $c->id, 6, '0', STR_PAD_LEFT), $c->submission_uuid, $c->household?->household_code, $c->data_query_id ? DataQuery::codeFor($c->data_query_id) : null,
-                    $c->variable, $c->instance_path, $c->odk_key, $c->odk_parent_key, $c->source_value, $c->old_value, $c->new_value, $c->reasonLabel(), $c->source_reference, $c->comment, $c->statusLabel(),
+                    $c->variable, $c->instance_path, $c->odk_key, $c->odk_parent_key, $c->source_value, $this->choiceText($c->variable, $c->source_value), $c->old_value, $this->choiceText($c->variable, $c->old_value),
+                    $c->new_value, $this->choiceText($c->variable, $c->new_value), $c->reasonLabel(), $c->source_reference, $c->comment, $c->statusLabel(),
                     $c->proposer?->name, $c->proposed_at?->toIso8601String(), $c->decider?->name, $c->decided_at?->toIso8601String(), $c->signed ? 'oui' : 'non', $c->decision_comment,
                     $c->superseded_by ? 'C-'.str_pad((string) $c->superseded_by, 6, '0', STR_PAD_LEFT) : null, $c->applied_at?->toIso8601String()]);
                 $n++;
@@ -331,13 +337,13 @@ class DatasetExporter
         $files = [];
         foreach ([QualityRule::KIND_QUERY => 'queries', QualityRule::KIND_OBSERVATION => 'observations_supervision'] as $kind => $name) {
             $handle = $this->open("{$dir}/{$name}.csv", ['code', 'regle', 'libelle', 'severite', 'statut', 'resolution', 'submission_uuid', 'id_menage', 'variable', 'membre', 'odk_key', 'odk_parent_key',
-                'valeur_observee', 'attendu', 'message', 'assignee_a', 'echeance', 'reponse_par', 'reponse_le', 'validee_par', 'detectee_le', 'resolue_le', 'fermee_le', 'fermeture_automatique']);
+                'valeur_observee', 'libelle_observe', 'attendu', 'message', 'assignee_a', 'echeance', 'reponse_par', 'reponse_le', 'validee_par', 'detectee_le', 'resolue_le', 'fermee_le', 'fermeture_automatique']);
             $n = 0;
             DataQuery::withoutGlobalScope('kind')->where('kind', $kind)->with(['assignee:id,name', 'responder:id,name', 'validator:id,name'])->orderBy('id')
                 ->chunk(500, function ($rows) use ($handle, &$n) {
                     foreach ($rows as $q) {
                         $this->put($handle, [DataQuery::codeFor($q->id), $q->rule_code, $q->label, $q->severity, DataQuery::STATUSES[$q->status] ?? $q->status, DataQuery::RESOLUTIONS[DataQuery::resolutionOf($q->status)]['label'],
-                            $q->submission_uuid, $q->household_code, $q->variable, $q->instance_path, $q->odk_key, $q->odk_parent_key, $q->observed_value, $q->expected, $q->message, $q->assignee?->name, $q->due_on?->toDateString(),
+                            $q->submission_uuid, $q->household_code, $q->variable, $q->instance_path, $q->odk_key, $q->odk_parent_key, $q->observed_value, $this->choiceText($q->variable, $q->observed_value), $q->expected, $q->message, $q->assignee?->name, $q->due_on?->toDateString(),
                             $q->responder?->name, $q->responded_at?->toIso8601String(), $q->validator?->name, $q->detected_at?->toIso8601String(), $q->resolved_at?->toIso8601String(),
                             $q->closed_at?->toIso8601String(), $q->auto_closed ? 'oui' : 'non']);
                         $n++;
@@ -417,9 +423,32 @@ class DatasetExporter
         }, $row))."\n");
     }
 
-    private function choiceValue(string $variable, ?string $value): ?string
+    /**
+     * Colonnes d'ODK Central, chaque question à choix étant suivie de sa colonne de libellés (« choice » => true).
+     *
+     * @return array<string, list<array{header: string, label: string, variable: ?string, part: ?int, system: bool, choice?: bool}>>
+     */
+    private function exportLayout(): array
     {
-        return $this->choiceLanguage === null ? $value : $this->dictionary->labelled($variable, $value, $this->choiceLanguage);
+        $layout = $this->odkLayout();
+        if ($this->choiceLanguage === null) {
+            return $layout;
+        }
+
+        return array_map(fn (array $columns) => collect($columns)->flatMap(fn (array $column) => $this->isChoice($column['variable'])
+            ? [$column, ['label' => "{$column['label']}_{$this->choiceLanguage}", 'choice' => true] + $column]
+            : [$column])->all(), $layout);
+    }
+
+    private function isChoice(?string $variable): bool
+    {
+        return $variable !== null && ! empty($this->dictionary->variable($variable)['list_name']);
+    }
+
+    /** Libellé d'une valeur du registre ou d'une query, dans la langue de l'export. */
+    private function choiceText(?string $variable, mixed $value): ?string
+    {
+        return $this->choiceLanguage === null ? null : $this->dictionary->choiceText($variable, self::cell($value), $this->choiceLanguage);
     }
 
     /** Valeur d'une variable ; pour un géopoint « lat lon alt précision », la composante demandée. */

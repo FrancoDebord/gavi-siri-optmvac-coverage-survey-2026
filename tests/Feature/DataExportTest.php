@@ -173,7 +173,11 @@ class DataExportTest extends TestCase
                 continue;
             }
             $path = ($groupPaths && $v['group_path'] ? str_replace('/', '-', $v['group_path']).'-' : '').$name;
-            array_push($expected, ...($v['base_type'] === 'geopoint' ? ["{$path}-Latitude", "{$path}-Longitude", "{$path}-Altitude", "{$path}-Accuracy"] : [$path]));
+            array_push($expected, ...match (true) {
+                $v['base_type'] === 'geopoint' => ["{$path}-Latitude", "{$path}-Longitude", "{$path}-Altitude", "{$path}-Accuracy"],
+                (bool) $v['list_name'] => [$path, "{$path}_fr"], // code, puis libellé (français par défaut)
+                default => [$path],
+            });
         }
 
         return [...$expected, ...($groupPaths ? ['meta-instanceID', 'meta-instanceName'] : ['instanceID', 'instanceName']), ...DatasetExporter::ODK_TAIL];
@@ -204,7 +208,8 @@ class DataExportTest extends TestCase
         $cgFile = "app_brute_{$date}_{$form}-cg.csv";
         $cgHeader = $this->header($zip, $cgFile);
         $this->assertSame(['PARENT_KEY', 'KEY'], array_slice($cgHeader, -2));
-        $this->assertSame(count(array_filter($dictionary->variables(), fn ($v) => $v['repeat_name'] === 'cg')) + 2, count($cgHeader));
+        $cgVariables = array_filter($dictionary->variables(), fn ($v) => $v['repeat_name'] === 'cg');
+        $this->assertSame(count($cgVariables) + count(array_filter($cgVariables, fn ($v) => $v['list_name'])) + 2, count($cgHeader));
         $cg = $this->csv($zip, $cgFile);
         $this->assertSame([['uuid:1', 'uuid:1/section2/cg[1]', 'Awa, "la mère"']], array_map(fn ($r) => [$r['PARENT_KEY'], $r['KEY'], $r['firstname']], $cg));
         $child = $this->csv($zip, "app_brute_{$date}_{$form}-smc_cov_hh_cg_child_2023.csv");
@@ -300,7 +305,9 @@ class DataExportTest extends TestCase
         $file = (new RosterExporter)->on(now())->fileName($roster, $base);
         $zip = $this->zip($export);
         $this->assertStringStartsWith("\xEF\xBB\xBFHHID,", $zip->getFromName($file), 'UTF-8 avec BOM (Excel)');
-        $this->assertSame(RosterExporter::columns($roster), str_getcsv(strtok(substr((string) $zip->getFromName($file), 3), "\n"), ',', '"', ''), 'Colonnes de la requête Access, dans le même ordre');
+        $header = str_getcsv(strtok(substr((string) $zip->getFromName($file), 3), "\n"), ',', '"', '');
+        $this->assertSame((new RosterExporter)->header($roster), $header);
+        $this->assertSame(RosterExporter::columns($roster), array_values(array_intersect($header, RosterExporter::columns($roster))), 'Colonnes de la requête Access, dans le même ordre');
 
         return [$export, $this->csv($zip, $file), $zip];
     }
@@ -363,49 +370,58 @@ class DataExportTest extends TestCase
         $zip = $this->zip($export);
         foreach (array_keys(RosterExporter::rosters()) as $roster) {
             $content = (string) $zip->getFromName((new RosterExporter)->on(now())->fileName($roster, 'brute'));
-            $this->assertSame(RosterExporter::columns($roster), str_getcsv(strtok(substr($content, 3), "\n"), ',', '"', ''), $roster);
+            $this->assertSame((new RosterExporter)->header($roster), str_getcsv(strtok(substr($content, 3), "\n"), ',', '"', ''), $roster);
         }
         $this->assertCount(5, $export->manifest['fichiers']);
         $this->assertCount(3, $this->csv($zip, (new RosterExporter)->on(now())->fileName('qryHH', 'brute')));
         $this->assertStringContainsString('Un fichier par roster', $zip->getFromName('LISEZMOI.txt'));
     }
 
-    public function test_choices_can_be_exported_in_french_or_english(): void
+    public function test_exports_give_odk_codes_and_labels_in_the_chosen_language(): void
     {
         $data = ['today' => now()->toDateString(), 'l1' => '2', 'household' => 'TCH-SEB-01-009', 'household_survey_status' => '0', 'visit_num' => '1'];
-        $child = ['key' => null, 'data' => ['child_sex' => '1', 'campaign_vaccs' => 'rr-bj opv-bj inconnu'], 'repeats' => []];
+        $child = ['key' => null, 'data' => ['child_sex' => '1', 'campaign_vaccs' => 'rr-bj opv-bj inconnu', 'see_card' => '99'], 'repeats' => []];
         (new SubmissionProcessor)->process(new NormalizedSubmission('uuid:9', $data, ['cg' => [['key' => null, 'data' => [], 'repeats' => ['smc_cov_hh_cg_child_2023' => [$child]]]]],
             ['uuid' => 'uuid:9'], '2026-11-10T08:30:12.345Z', '3', null, 'agent01'), ['source_type' => 'demo']);
-        $this->actingAs($this->admin)->get(route('exports.index'))->assertOk()->assertSee('Libellés en français')->assertSee('Libellés en anglais');
-        $statuses = ['codes' => '0', 'fr' => 'A accepté de participer à l\'enquête', 'en' => 'Agreed to participate'];
+        DataCorrection::create(['submission_uuid' => 'uuid:9', 'variable' => 'household_survey_status', 'source_value' => '1', 'old_value' => '1', 'new_value' => '0', 'reason' => 'revisite',
+            'household_id' => Household::where('submission_uuid', 'uuid:9')->value('id'), 'status' => DataCorrection::STATUS_PROPOSED, 'proposed_by' => $this->manager->id, 'proposed_at' => now()]);
+        $this->actingAs($this->admin)->get(route('exports.index'))->assertOk()->assertSee('Codes ODK + libellés en');
         $dictionary = Dictionary::current();
         $sexList = $dictionary->variable('child_sex')['list_name'];
 
-        foreach ($statuses as $format => $status) {
-            // Base au format ODK.
-            $this->post(route('exports.store'), ['type' => DataExport::TYPE_RAW, 'choices' => $format])->assertSessionHasNoErrors();
+        foreach (['fr' => 'A accepté de participer à l\'enquête', 'en' => 'Agreed to participate'] as $language => $status) {
+            // Base au format ODK : le code, puis son libellé dans la colonne suivante.
+            $this->post(route('exports.store'), ['type' => DataExport::TYPE_CLEAN, 'language' => $language])->assertSessionHasNoErrors();
             $export = DataExport::latest('id')->firstOrFail();
             $this->assertSame(DataExport::STATUS_DONE, $export->status, (string) $export->error);
-            $this->assertSame(DataExport::CHOICE_FORMATS[$format], $export->manifest['modalites']);
+            $this->assertSame($export->choicesLabel(), $export->manifest['modalites']);
+            $this->assertStringEndsWith("-{$language}.zip", $export->file_name);
             $zip = $this->zip($export);
-            $row = collect($this->csv($zip, $this->main()))->firstWhere('KEY', 'uuid:9');
-            $this->assertSame($status, $row['household_survey_status']);
-            $this->assertSame('TCH-SEB-01-009', $row['household']);
-            $row = collect($this->csv($zip, (new DatasetExporter)->on(now())->fileName('smc_cov_hh_cg_child_2023', 'brute')))->firstWhere('PARENT_KEY', 'uuid:9/section2/cg[1]');
-            $this->assertSame($format === 'codes' ? 'rr-bj opv-bj inconnu'
-                : $dictionary->choiceLabelIn('campaigns.csv', 'rr-bj', $format).' ; '.$dictionary->choiceLabelIn('campaigns.csv', 'opv - bj', $format).' ; inconnu', $row['campaign_vaccs']);
+            $header = $this->header($zip, $this->main('nettoyee'));
+            $this->assertSame("household_survey_status_{$language}", $header[array_search('household_survey_status', $header, true) + 1]);
+            $this->assertSame($header, array_unique($header));
+            $row = collect($this->csv($zip, $this->main('nettoyee')))->firstWhere('KEY', 'uuid:9');
+            $this->assertSame(['0', $status], [$row['household_survey_status'], $row["household_survey_status_{$language}"]]);
+            $row = collect($this->csv($zip, (new DatasetExporter)->on(now())->fileName('smc_cov_hh_cg_child_2023', 'nettoyee')))->firstWhere('PARENT_KEY', 'uuid:9/section2/cg[1]');
+            $campaigns = $dictionary->choiceLabelIn('campaigns.csv', 'rr-bj', $language).' ; '.$dictionary->choiceLabelIn('campaigns.csv', 'opv - bj', $language);
+            $this->assertSame(['rr-bj opv-bj inconnu', $campaigns], [$row['campaign_vaccs'], $row["campaign_vaccs_{$language}"]]);
+            $this->assertSame(['99', ''], [$row['see_card'], $row["see_card_{$language}"]], 'Code hors liste : libellé vide');
+            $registry = collect($this->csv($zip, 'registre_corrections.csv'))->firstWhere('submission_uuid', 'uuid:9');
+            $this->assertSame(['1', '0', $status], [$registry['valeur_avant'], $registry['valeur_apres'], $registry['libelle_apres']]);
 
-            // Rosters : le code reste à côté de sa colonne de libellés.
-            $this->post(route('exports.store'), ['type' => DataExport::TYPE_ROSTER, 'roster' => RosterExporter::ALL, 'base' => 'brute', 'choices' => $format])->assertSessionHasNoErrors();
+            // Rosters : colonnes de libellés de l'Access, et une colonne ajoutée pour les autres choix.
+            $this->post(route('exports.store'), ['type' => DataExport::TYPE_ROSTER, 'roster' => RosterExporter::ALL, 'base' => 'brute', 'language' => $language])->assertSessionHasNoErrors();
             $zip = $this->zip(DataExport::latest('id')->firstOrFail());
             $roster = fn (string $name) => collect($this->csv($zip, (new RosterExporter)->on(now())->fileName($name, 'brute')))->firstWhere('HHID', 'uuid:9');
             $row = $roster('qryHH');
-            $this->assertSame(['0', $status === '0' ? 'Agreed to participate' : $status], [$row['household_survey_status'], $row['SurveyStatus']]);
-            $this->assertSame(['2', $format === 'fr' ? 'Dassa-Glazoué' : 'Dagla'], [$row['l1'], $row['ZS']]);
-            $this->assertSame($format === 'codes' ? '1' : $dictionary->choiceLabelIn($sexList, '1', $format), $roster('qryHHCGCH')['child_sex']);
+            $this->assertSame(['0', $status], [$row['household_survey_status'], $row['SurveyStatus']]);
+            $this->assertArrayNotHasKey("household_survey_status_{$language}", $row);
+            $this->assertSame(['2', $language === 'fr' ? 'Dassa-Glazoué' : 'Dagla'], [$row['l1'], $row['ZS']]);
+            $row = $roster('qryHHCGCH');
+            $this->assertSame(['1', $dictionary->choiceLabelIn($sexList, '1', $language)], [$row['child_sex'], $row["child_sex_{$language}"]]);
         }
         $this->assertNotSame($dictionary->choiceLabelIn($sexList, '1', 'fr'), $dictionary->choiceLabelIn($sexList, '1', 'en'));
-        $this->post(route('exports.store'), ['type' => DataExport::TYPE_RAW, 'choices' => 'es'])->assertSessionHasErrors('choices');
+        $this->post(route('exports.store'), ['type' => DataExport::TYPE_RAW, 'language' => 'es'])->assertSessionHasErrors('language');
     }
 
     public function test_exports_table_is_paginated(): void

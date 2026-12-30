@@ -32,12 +32,8 @@ class DataExport extends Model
         self::TYPE_ROSTER => 'Export par roster',
     ];
 
-    /** Modalités des questions à choix dans les fichiers exportés. */
-    public const CHOICE_FORMATS = [
-        'codes' => 'Codes ODK',
-        'fr' => 'Libellés en français',
-        'en' => 'Libellés en anglais',
-    ];
+    /** Langue des libellés affichés à côté des codes ODK. */
+    public const LANGUAGES = ['fr' => 'Français', 'en' => 'Anglais'];
 
     public const STATUS_PENDING = 'en_attente';
 
@@ -87,18 +83,24 @@ class DataExport extends Model
         return (bool) ($this->options['group_paths'] ?? false);
     }
 
-    /** Modalités exportées : « codes » (par défaut), « fr » ou « en ». */
-    public function choiceFormat(): string
+    /** Langue par défaut : français ; anglais pour les rosters, comme la base Access. */
+    public static function defaultLanguage(string $type): string
     {
-        $format = $this->options['choices'] ?? 'codes';
-
-        return isset(self::CHOICE_FORMATS[$format]) ? $format : 'codes';
+        return $type === self::TYPE_ROSTER ? RosterExporter::LABEL_LANGUAGE : 'fr';
     }
 
-    /** Langue des libellés des modalités, null pour les codes. */
-    public function choiceLanguage(): ?string
+    /** Langue des libellés affichés à côté des codes ODK : « fr » ou « en ». */
+    public function language(): string
     {
-        return $this->choiceFormat() === 'codes' ? null : $this->choiceFormat();
+        $language = $this->options['language'] ?? null;
+
+        return isset(self::LANGUAGES[$language]) ? $language : self::defaultLanguage($this->type);
+    }
+
+    /** Contenu des colonnes de choix ; null pour les exports antérieurs à cette option et la copie SQL. */
+    public function choicesLabel(): ?string
+    {
+        return isset($this->options['language']) ? 'Codes ODK + libellés en '.lcfirst(self::LANGUAGES[$this->language()]) : null;
     }
 
     /** Le type comprend-il une base brute ou nettoyée (donc l'option des noms de groupes) ? */

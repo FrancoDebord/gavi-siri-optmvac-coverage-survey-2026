@@ -36,8 +36,9 @@ class ExportPackager
             DataExport::TYPE_SQL => "copie-base-{$stamp}",
             DataExport::TYPE_ROSTER => "roster-{$export->roster()}-{$export->rosterBase()}-{$stamp}",
         };
-        if ($language = $export->choiceLanguage()) {
-            $name .= "-libelles-{$language}";
+        $language = $export->language();
+        if ($export->type !== DataExport::TYPE_SQL) {
+            $name .= "-{$language}";
         }
 
         try {
@@ -113,7 +114,7 @@ class ExportPackager
             'revision_application' => $revision,
             'version_formulaire' => Dictionary::current()->formVersion?->version,
             'noms_de_groupes_dans_les_colonnes' => DataExport::hasBase($export->type) ? $export->groupPaths() : null,
-            'modalites' => $export->type === DataExport::TYPE_SQL ? null : DataExport::CHOICE_FORMATS[$export->choiceFormat()],
+            'modalites' => $export->type === DataExport::TYPE_SQL ? null : 'Codes ODK + libellés en '.lcfirst(DataExport::LANGUAGES[$export->language()]),
             'corrections_validees' => DataCorrection::where('status', DataCorrection::STATUS_VALIDATED)->count(),
             'chiffrement' => $export->type === DataExport::TYPE_SQL ? 'ZIP AES-256 (mot de passe communiqué séparément, non conservé par la plateforme)' : null,
             'fichiers' => collect($files)->map(fn ($info, $file) => [
@@ -147,17 +148,16 @@ class ExportPackager
             '- Les membres des repeats sont identifiés par leur KEY / PARENT_KEY ODK Central, repris dans les queries',
             '  et le registre des corrections.',
             '',
-            'Format des bases brute et nettoyée : celui de l\'export CSV d\'ODK Central :',
+            'Format des bases brute et nettoyée : celui de l\'export CSV d\'ODK Central, plus les colonnes de libellés :',
             '- une table pour les ménages, une par repeat, liées par KEY / PARENT_KEY ;',
             '- toutes les variables du dictionnaire, dans l\'ordre du formulaire, notes et calculs compris ;',
             $export->groupPaths()
                 ? '- nom de colonne = chemin des groupes séparés par « - » (ex. section2-cg-cg_consent-firstname, meta-instanceID) ;'
                 : '- nom de colonne = nom de la variable, sans les groupes (option « Remove group names » de Central : firstname, instanceID) ;',
             '- géopoint en quatre colonnes (-Latitude, -Longitude, -Altitude, -Accuracy) ;',
-            ...($export->choiceLanguage() === null
-                ? ['- modalités des questions à choix : codes d\'ODK ; choix multiples dans une colonne, séparés par un espace ;']
-                : ['- modalités des questions à choix : '.lcfirst(DataExport::CHOICE_FORMATS[$export->choiceFormat()]).', à la place des codes d\'ODK ; choix multiples dans',
-                    '  une colonne, séparés par « ; » ; un code absent du dictionnaire est laissé tel quel ;']),
+            '- questions à choix : le code ODK dans la colonne de la variable, puis son libellé en '.lcfirst(DataExport::LANGUAGES[$export->language()]).' dans une colonne',
+            '  ajoutée, suffixée « _'.$export->language().' » (ex. child_sex, child_sex_'.$export->language().') ; choix multiples : codes séparés par un espace, libellés',
+            '  par « ; » ; libellé vide si le code n\'est pas dans le dictionnaire ;',
             '- colonnes système de Central : SubmissionDate, '.($export->groupPaths() ? 'meta-instanceID, meta-instanceName' : 'instanceID, instanceName').', KEY, SubmitterID,',
             '  SubmitterName, AttachmentsPresent, AttachmentsExpected, Status, ReviewState, DeviceID, Edits, FormVersion ;',
             '- CSV UTF-8 sans BOM, séparateur virgule, guillemets doubles si nécessaire.',
@@ -197,16 +197,15 @@ class ExportPackager
                 ? '- Données corrigées : corrections validées par le data manager appliquées, soumissions exclues (doublons) écartées.'
                 : '- Données brutes : chaque soumission telle que reçue d\'ODK, soumissions exclues comprises, sans aucune correction.',
             $export->roster() === RosterExporter::ALL
-                ? '- Un fichier par roster ; colonnes et ordre : ceux de la requête correspondante (qryHH, qryHHRoster…) de la base Access de traitement.'
-                : '- Colonnes et ordre : ceux de la requête '.$export->roster().' de la base Access de traitement.',
+                ? '- Un fichier par roster ; colonnes et ordre : ceux de la requête correspondante (qryHH, qryHHRoster…) de la base Access, libellés ajoutés.'
+                : '- Colonnes et ordre : ceux de la requête '.$export->roster().' de la base Access de traitement, libellés ajoutés.',
             '- Identifiants : HHID = KEY ODK Central de la soumission (uuid:…), CGID = KEY du caregiver, CHID = KEY de l\'enfant ;',
             '  les rosters se relient par HHID, et les enfants à leur caregiver par CGID.',
-            ...($export->choiceLanguage() === null
-                ? ['- Colonnes de libellés (ZS, Comm, Arron, Vill, SurveyStatus, CGRelHH, CGRelCH) : libellé anglais du choix, comme dans',
-                    '  la base Access ; les autres variables de choix sont exportées en codes. Choix multiples séparés par un espace.']
-                : ['- Modalités : '.lcfirst(DataExport::CHOICE_FORMATS[$export->choiceFormat()]).' dans toutes les colonnes de choix ; choix multiples séparés par « ; ».',
-                    '  Les variables qui ont leur colonne de libellés (l1/ZS, l2/Comm, l3/Arron, village/Vill, household_survey_status/SurveyStatus,',
-                    '  cg_rel_hh/CGRelHH, caregiver_relationship_to_child/CGRelCH) gardent leur code. Un code hors dictionnaire est laissé tel quel.']),
+            '- Questions à choix : code ODK et libellé en '.lcfirst(DataExport::LANGUAGES[$export->language()]).'. Le libellé est dans la colonne prévue par la base Access',
+            '  (l1/ZS, l2/Comm, l3/Arron, village/Vill, household_survey_status/SurveyStatus, cg_rel_hh/CGRelHH,',
+            '  caregiver_relationship_to_child/CGRelCH) ou, pour les autres, dans une colonne ajoutée juste après, suffixée « _'.$export->language().' »',
+            '  (ex. child_sex, child_sex_'.$export->language().'). Choix multiples : codes séparés par un espace, libellés par « ; ».',
+            '  Libellé vide si le code n\'est pas dans le dictionnaire.',
             '- Colonnes sans variable dans le formulaire (reserved_name_for_field_list_labels_*) : laissées vides.',
             '- CSV UTF-8 (avec BOM), séparateur virgule, guillemets doubles, une ligne d\'en-tête.',
             'Intégrité : manifest.json donne l\'empreinte SHA-256 et le nombre de lignes de chaque fichier.',

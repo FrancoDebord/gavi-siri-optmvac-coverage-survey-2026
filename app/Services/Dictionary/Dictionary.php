@@ -139,24 +139,23 @@ class Dictionary
     }
 
     /**
-     * Valeur d'une variable avec ses codes de choix remplacés par leurs libellés (« fr » ou « en »), séparés par
-     * « ; » pour un choix multiple. Variable sans liste de choix ou code hors liste : valeur inchangée.
+     * Libellé(s) des codes choisis pour une variable, en français (« fr ») ou en anglais (« en »), séparés par « ; »
+     * pour un choix multiple ; null si la variable n'a pas de liste de choix ou si aucun code n'est dans la liste.
      */
-    public function labelled(string $variable, ?string $value, string $language): ?string
+    public function choiceText(?string $variable, ?string $value, string $language): ?string
     {
-        $definition = $this->variables[$variable] ?? null;
+        $definition = $this->variables[(string) $variable] ?? null;
         $list = $definition['list_name'] ?? null;
         if ($value === null || $value === '' || $list === null || ! isset($this->choices[$list])) {
-            return $value;
+            return null;
         }
         $multiple = str_starts_with((string) $definition['base_type'], 'select_multiple') || $definition['base_type'] === 'rank';
-        $codes = $multiple ? MultipleChoice::split($value, $this->choices[$list]) : [$value];
+        $labels = array_filter(array_map(
+            fn (string $code) => trim(preg_replace('/\s+/u', ' ', strip_tags((string) $this->choiceLabelIn($list, $code, $language)))),
+            $multiple ? MultipleChoice::split($value, $this->choices[$list]) : [$value],
+        ), fn (string $label) => $label !== '');
 
-        return implode(' ; ', array_map(function (string $code) use ($list, $language) {
-            $label = trim(preg_replace('/\s+/u', ' ', strip_tags((string) $this->choiceLabelIn($list, $code, $language))));
-
-            return $label === '' ? $code : $label;
-        }, $codes));
+        return $labels ? implode(' ; ', $labels) : null;
     }
 
     /**
